@@ -48,8 +48,11 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
     var busy by remember { mutableStateOf(false) }
     var selectedCustomerId by remember { mutableStateOf<Long?>(null) }
     var paidNow by remember { mutableStateOf("") }
+    var invoiceDiscount by remember { mutableStateOf("0") }
     var paymentMethod by remember { mutableStateOf("TUNAI") }
-    val cartTotal = cart.sumOf { (it.quantity * it.unitPrice).toLong() - it.discount }
+    val cartSubtotal = cart.sumOf { (it.quantity * it.unitPrice).toLong() - it.discount }
+    val discountValue = invoiceDiscount.toLongOrNull() ?: 0L
+    val cartTotal = (cartSubtotal - discountValue).coerceAtLeast(0L)
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("Samoedra BiSA") }, actions = {
@@ -154,6 +157,14 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
                                     }
                                 }
                                 Divider()
+                                Text("Subtotal ${rupiah(cartSubtotal)}")
+                                OutlinedTextField(
+                                    value = invoiceDiscount,
+                                    onValueChange = { invoiceDiscount = it.filter(Char::isDigit) },
+                                    label = { Text("Diskon transaksi (Rp)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                                 Text("TOTAL ${rupiah(cartTotal)}", style = MaterialTheme.typography.titleLarge)
                                 Text("Pelanggan", style = MaterialTheme.typography.labelLarge)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -176,7 +187,7 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
                                 }
                                 Button(
                                     modifier = Modifier.fillMaxWidth(),
-                                    enabled = cart.isNotEmpty() && !busy && cartTotal > 0 && (paidNow.toLongOrNull() ?: 0L) <= cartTotal &&
+                                    enabled = cart.isNotEmpty() && !busy && cartTotal > 0 && discountValue <= cartSubtotal && (paidNow.toLongOrNull() ?: cartTotal) <= cartTotal &&
                                         ((paidNow.toLongOrNull() ?: 0L) >= cartTotal || selectedCustomerId != null),
                                     onClick = {
                                         busy = true
@@ -186,13 +197,14 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
                                                     code = "BISA-${System.currentTimeMillis()}",
                                                     customerId = selectedCustomerId,
                                                     lines = cart.toList(),
-                                                    discount = 0L,
+                                                    discount = discountValue,
                                                     paid = paidNow.toLongOrNull() ?: cartTotal,
                                                     method = paymentMethod
                                                 )
                                                 saleMessage = "Transaksi #${result.saleId} tersimpan. Total ${rupiah(result.total)} • Dibayar ${rupiah((paidNow.toLongOrNull() ?: cartTotal).coerceAtMost(result.total))} • Sisa piutang ${rupiah(result.receivable)}."
                                                 cart.clear()
                                                 paidNow = ""
+                                                invoiceDiscount = "0"
                                                 selectedCustomerId = null
                                             } catch (e: Exception) {
                                                 saleMessage = e.message ?: "Transaksi gagal."
