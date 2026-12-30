@@ -100,12 +100,10 @@ abstract class OperationsDao {
         require(debt.remainingAmount >= amount) { "Pembayaran melebihi sisa tagihan." }
         check(reduceDebt(debtId, amount) == 1) { "Saldo tagihan berubah. Coba ulangi." }
         val paymentId = insertDebtPayment(DebtPayment(debtId = debtId, amount = amount, method = method))
-        {
-            val direction = if (debt.partyType == "CUSTOMER") "MASUK" else "KELUAR"
-            insertCashMovement(CashMovement(direction = direction, amount = amount,
-                source = if (debt.partyType == "CUSTOMER") "CICILAN_PIUTANG" else "CICILAN_UTANG",
-                referenceId = debtId, method = method))
-        }
+        val direction = if (debt.partyType == "CUSTOMER") "MASUK" else "KELUAR"
+        insertCashMovement(CashMovement(direction = direction, amount = amount,
+            source = if (debt.partyType == "CUSTOMER") "CICILAN_PIUTANG" else "CICILAN_UTANG",
+            referenceId = debtId, method = method))
         insertAuditLog(AuditLog(entityType = "DEBT", entityId = debtId, action = "PAYMENT",
             reason = null, payload = "Pembayaran=$amount; pihak=" + debt.partyType + "; metode=$method"))
         paymentId
