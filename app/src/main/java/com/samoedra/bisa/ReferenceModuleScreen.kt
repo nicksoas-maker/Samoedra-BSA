@@ -39,6 +39,14 @@ internal fun ReferenceModuleScreen(
     var purchasePaid by remember { mutableStateOf("") }
     var purchaseNote by remember { mutableStateOf("") }
     var purchaseBusy by remember { mutableStateOf(false) }
+    var debtTab by remember { mutableStateOf("SEMUA") }
+    var debtQuery by remember { mutableStateOf("") }
+    val visibleDebts = debts.filter { debt ->
+        (debtTab == "SEMUA" ||
+            (debtTab == "UTANG" && debt.partyType != "CUSTOMER") ||
+            (debtTab == "PIUTANG" && debt.partyType == "CUSTOMER")) &&
+            (debtQuery.isBlank() || debt.partyName.contains(debtQuery.trim(), ignoreCase = true))
+    }
 
     Column(Modifier.fillMaxSize().padding(contentPadding).padding(16.dp)) {
         Text(route, style = MaterialTheme.typography.headlineSmall)
@@ -123,9 +131,20 @@ internal fun ReferenceModuleScreen(
                 }
             }
             "Utang-Piutang" -> {
-                if (debts.isEmpty()) EmptyReferenceState("Tidak ada tagihan yang masih terbuka.")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("SEMUA", "UTANG", "PIUTANG").forEach { tab ->
+                        FilterChip(selected = debtTab == tab, onClick = { debtTab = tab }, label = { Text(tab) })
+                    }
+                }
+                OutlinedTextField(value = debtQuery, onValueChange = { debtQuery = it },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Cari nama pelanggan / supplier") })
+                if (visibleDebts.isEmpty()) EmptyReferenceState(
+                    if (debts.isEmpty()) "Tidak ada tagihan yang masih terbuka."
+                    else "Tidak ada tagihan yang cocok dengan pencarian atau kategori."
+                )
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(debts, key = { it.id }) { debt ->
+                    items(visibleDebts, key = { it.id }) { debt ->
                         ElevatedCard(Modifier.fillMaxWidth().clickable {
                             paymentDebt = debt
                             paymentAmount = debt.remainingAmount.toString()
