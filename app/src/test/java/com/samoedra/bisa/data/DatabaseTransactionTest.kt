@@ -64,6 +64,7 @@ class DatabaseTransactionTest {
         assertEquals("Catatan utang lama", debt.note)
         assertEquals(listOf("MASUK" to 30L), cashRows())
         context.deleteDatabase("samoedra_bisa.db")
+        Unit
     }
 
     @Test fun cashSaleRecordsCashIn() = runBlocking {
