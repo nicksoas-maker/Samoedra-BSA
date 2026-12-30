@@ -15,8 +15,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          cp .github/workflows/android-ci.yml /tmp/android-ci.yml
           unzip -q Samoedra-BiSA-source-phase7.zip -d /tmp/phase7
           cp -a /tmp/phase7/Samoedra-BiSA/. .
+          cp /tmp/android-ci.yml .github/workflows/android-ci.yml
           python3 - <<'PY'
           from pathlib import Path
           import re
