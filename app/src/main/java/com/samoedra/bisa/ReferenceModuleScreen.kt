@@ -29,7 +29,7 @@ internal fun ReferenceModuleScreen(
     val purchases by dao.observeRecentPurchases().collectAsState(initial = emptyList())
     val debts by dao.observeOpenDebtDetails().collectAsState(initial = emptyList())
     val movements by dao.observeRecentCashMovements().collectAsState(initial = emptyList())
-    val reportTotals by dao.observeReportTotals().collectAsState(initial = ReportTotals(0, 0L, 0, 0L, 0L))
+    val reportTotals by dao.observeReportTotals().collectAsState(initial = ReportTotals(0, 0L, 0, 0L, 0L, 0L))
     val scope = rememberCoroutineScope()
     var paymentDebt by remember { mutableStateOf<DebtListItem?>(null) }
     var paymentAmount by remember { mutableStateOf("") }
@@ -86,11 +86,26 @@ internal fun ReferenceModuleScreen(
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("Cari supplier") }
                 )
+                val chosenSupplier = suppliers.firstOrNull { it.id == selectedSupplier }
+                if (chosenSupplier != null) {
+                    Text("Dipilih: ${chosenSupplier.name}", style = MaterialTheme.typography.bodySmall)
+                }
+                val supplierResults = if (supplierQuery.isBlank()) emptyList() else suppliers
+                    .filter { it.name.contains(supplierQuery.trim(), ignoreCase = true) && it.id != selectedSupplier }
+                    .take(20)
+                if (supplierQuery.isNotBlank() && supplierResults.isEmpty()) {
+                    Text("Supplier tidak ditemukan.", style = MaterialTheme.typography.bodySmall)
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    suppliers.filter { supplierQuery.isBlank() || it.name.contains(supplierQuery.trim(), ignoreCase = true) }
-                        .forEach { supplier ->
-                            FilterChip(selected = selectedSupplier == supplier.id, onClick = { selectedSupplier = supplier.id }, label = { Text(supplier.name) })
-                        }
+                    supplierResults.forEach { supplier ->
+                        FilterChip(selected = false, onClick = {
+                            selectedSupplier = supplier.id
+                            supplierQuery = ""
+                        }, label = { Text(supplier.name) })
+                    }
+                }
+                if (supplierQuery.isNotBlank() && suppliers.count { it.name.contains(supplierQuery.trim(), ignoreCase = true) } > 20) {
+                    Text("Menampilkan 20 hasil pertama. Persempit pencarian.", style = MaterialTheme.typography.bodySmall)
                 }
                 Text("Produk", style = MaterialTheme.typography.labelLarge)
                 OutlinedTextField(
@@ -98,15 +113,31 @@ internal fun ReferenceModuleScreen(
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("Cari produk") }
                 )
+                val chosenProduct = products.firstOrNull { it.id == selectedProduct }
+                if (chosenProduct != null) {
+                    Text("Dipilih: ${chosenProduct.name} • stok ${chosenProduct.stock}", style = MaterialTheme.typography.bodySmall)
+                }
+                val productResults = if (productQuery.isBlank()) emptyList() else products
+                    .filter { it.name.contains(productQuery.trim(), ignoreCase = true) && it.id != selectedProduct }
+                    .take(20)
+                if (productQuery.isNotBlank() && productResults.isEmpty()) {
+                    Text("Produk tidak ditemukan.", style = MaterialTheme.typography.bodySmall)
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    products.filter { productQuery.isBlank() || it.name.contains(productQuery.trim(), ignoreCase = true) }
-                        .forEach { product ->
-                            FilterChip(
-                                selected = selectedProduct == product.id,
-                                onClick = { selectedProduct = product.id; purchaseCost = product.costPrice.toString() },
-                                label = { Text("${product.name} • stok ${product.stock}") }
-                            )
-                        }
+                    productResults.forEach { product ->
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                selectedProduct = product.id
+                                purchaseCost = product.costPrice.toString()
+                                productQuery = ""
+                            },
+                            label = { Text("${product.name} • stok ${product.stock}") }
+                        )
+                    }
+                }
+                if (productQuery.isNotBlank() && products.count { it.name.contains(productQuery.trim(), ignoreCase = true) } > 20) {
+                    Text("Menampilkan 20 hasil pertama. Persempit pencarian.", style = MaterialTheme.typography.bodySmall)
                 }
                 OutlinedTextField(purchaseQty, { purchaseQty = it }, label = { Text("Jumlah masuk") }, singleLine = true)
                 OutlinedTextField(purchaseCost, { purchaseCost = it.filter(Char::isDigit) }, label = { Text("Harga modal per satuan (Rp)") }, singleLine = true)
@@ -204,7 +235,8 @@ internal fun ReferenceModuleScreen(
                 SummaryMetric("Total seluruh penjualan", rupiah(reportTotals.salesTotal))
                 SummaryMetric("Total transaksi pembelian", reportTotals.purchaseCount.toString())
                 SummaryMetric("Total seluruh pembelian", rupiah(reportTotals.purchaseTotal))
-                SummaryMetric("Total tagihan terbuka", rupiah(reportTotals.openDebtTotal))
+                SummaryMetric("Total utang supplier", rupiah(reportTotals.openSupplierDebtTotal))
+                SummaryMetric("Total piutang pelanggan", rupiah(reportTotals.openCustomerReceivableTotal))
                 Text("Ringkasan ini memakai data lokal terbaru. Filter periode dan laporan laba-rugi rinci menyusul.", style = MaterialTheme.typography.bodySmall)
             }
             else -> EmptyReferenceState("Modul belum tersedia.")
