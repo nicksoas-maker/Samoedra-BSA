@@ -65,7 +65,7 @@ abstract class OperationsDao {
             insertStockMovement(StockMovement(productId = product.id, movementType = "PEMBELIAN",
                 quantityDelta = line.quantity, referenceType = "PURCHASE", referenceId = id, reason = note))
         }
-        if (paidAmount > 0L && method.equals("TUNAI", true)) {
+        if (paidAmount > 0L) {
             insertCashMovement(CashMovement(direction = "KELUAR", amount = paidAmount,
                 source = "PEMBAYARAN_PEMBELIAN", referenceId = id, method = method, createdAt = now))
         }
@@ -100,7 +100,7 @@ abstract class OperationsDao {
         require(debt.remainingAmount >= amount) { "Pembayaran melebihi sisa tagihan." }
         check(reduceDebt(debtId, amount) == 1) { "Saldo tagihan berubah. Coba ulangi." }
         val paymentId = insertDebtPayment(DebtPayment(debtId = debtId, amount = amount, method = method))
-        if (method.equals("TUNAI", true)) {
+        {
             val direction = if (debt.partyType == "CUSTOMER") "MASUK" else "KELUAR"
             insertCashMovement(CashMovement(direction = direction, amount = amount,
                 source = if (debt.partyType == "CUSTOMER") "CICILAN_PIUTANG" else "CICILAN_UTANG",
