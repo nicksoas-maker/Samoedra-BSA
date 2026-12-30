@@ -31,7 +31,7 @@ data class SaleItem(@PrimaryKey(autoGenerate = true) val id: Long = 0, val saleI
 @Entity(tableName = "payments", indices = [Index("saleId")])
 data class Payment(@PrimaryKey(autoGenerate = true) val id: Long = 0, val saleId: Long, val amount: Long, val method: String, val paidAt: Long = System.currentTimeMillis())
 @Entity(tableName = "purchases")
-data class Purchase(@PrimaryKey(autoGenerate = true) val id: Long = 0, val supplierId: Long?, val total: Long, val createdAt: Long = System.currentTimeMillis())
+data class Purchase(@PrimaryKey(autoGenerate = true) val id: Long = 0, val supplierId: Long?, val total: Long, val paid: Long = 0, val createdAt: Long = System.currentTimeMillis())
 @Entity(tableName = "purchase_items", indices = [Index("purchaseId"), Index("productId")])
 data class PurchaseItem(@PrimaryKey(autoGenerate = true) val id: Long = 0, val purchaseId: Long, val productId: Long, val productName: String, val qty: Double, val unitCost: Long, val lineTotal: Long)
 @Entity(tableName = "stock_movements", indices = [Index("productId")])
