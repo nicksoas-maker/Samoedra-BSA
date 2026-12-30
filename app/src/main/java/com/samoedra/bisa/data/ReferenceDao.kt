@@ -30,7 +30,8 @@ data class ReportTotals(
     val salesTotal: Long,
     val purchaseCount: Int,
     val purchaseTotal: Long,
-    val openDebtTotal: Long
+    val openSupplierDebtTotal: Long,
+    val openCustomerReceivableTotal: Long
 )
 
 @Dao
@@ -74,7 +75,8 @@ interface ReferenceDao {
           COALESCE((SELECT SUM(total) FROM sales WHERE status != 'DIBATALKAN'), 0) AS salesTotal,
           (SELECT COUNT(*) FROM purchases) AS purchaseCount,
           COALESCE((SELECT SUM(total) FROM purchases), 0) AS purchaseTotal,
-          COALESCE((SELECT SUM(remainingAmount) FROM debts WHERE remainingAmount > 0), 0) AS openDebtTotal
+          COALESCE((SELECT SUM(remainingAmount) FROM debts WHERE remainingAmount > 0 AND partyType = 'SUPPLIER'), 0) AS openSupplierDebtTotal,
+          COALESCE((SELECT SUM(remainingAmount) FROM debts WHERE remainingAmount > 0 AND partyType = 'CUSTOMER'), 0) AS openCustomerReceivableTotal
     """)
     fun observeReportTotals(): Flow<ReportTotals>
 }
