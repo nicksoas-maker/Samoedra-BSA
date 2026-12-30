@@ -19,6 +19,7 @@ jobs:
           cp -a /tmp/phase7/Samoedra-BiSA/. .
           python3 - <<'PY'
           from pathlib import Path
+          import re
           root = Path('.')
           def edit(path, old, new):
               p = root / path
@@ -69,34 +70,38 @@ jobs:
               @Query("UPDATE debts SET remainingAmount = 0 WHERE id = :debtId")
               abstract suspend fun closeDebt(debtId: Long): Int
           ''')
-          edit('app/src/main/java/com/samoedra/bisa/data/TransactionDao.kt',
-              '''        check(markCancelled(saleId, now, reason) == 1)
-                      insertAudit(AuditLog(entityType = "SALE", entityId = saleId, action = "CANCEL",
-                          reason = reason, payload = "Stok dikembalikan melalui mutasi pembatalan"))''',
-              '''        // Record refund obligations for checkout payments and later receivable settlements.
-                      // Keep original payment rows immutable for audit/history.
-                      var refundDue = 0L
-                      salePayments(saleId).forEach { payment ->
-                          require(payment.amount > 0) { "Data pembayaran penjualan tidak valid." }
-                          insertRefund(SaleRefund(saleId = saleId, sourceType = "SALE_PAYMENT",
+          p = root / 'app/src/main/java/com/samoedra/bisa/data/TransactionDao.kt'
+          s = p.read_text()
+          pattern = r'        check\(markCancelled\(saleId, now, reason\) == 1\)\s+insertAudit\(AuditLog\(entityType = "SALE", entityId = saleId, action = "CANCEL",\s+reason = reason, payload = "Stok dikembalikan melalui mutasi pembatalan"\)\)'
+          replacement = '''        // Record refund obligations for checkout payments and later receivable settlements.
+                  // Keep original payment rows immutable for audit/history.
+                  var refundDue = 0L
+                  salePayments(saleId).forEach { payment ->
+                      require(payment.amount > 0) { "Data pembayaran penjualan tidak valid." }
+                      insertRefund(SaleRefund(saleId = saleId, sourceType = "SALE_PAYMENT",
+                          sourceId = payment.id, amount = payment.amount, method = payment.method, createdAt = now))
+                      refundDue = Math.addExact(refundDue, payment.amount)
+                  }
+                  var receivableCancelled = 0L
+                  saleDebts(saleId).forEach { debt ->
+                      require(debt.remainingAmount in 0..debt.originalAmount) { "Saldo piutang tidak valid." }
+                      debtPayments(debt.id).forEach { payment ->
+                          require(payment.amount > 0) { "Data pembayaran piutang tidak valid." }
+                          insertRefund(SaleRefund(saleId = saleId, sourceType = "DEBT_PAYMENT",
                               sourceId = payment.id, amount = payment.amount, method = payment.method, createdAt = now))
                           refundDue = Math.addExact(refundDue, payment.amount)
                       }
-                      var receivableCancelled = 0L
-                      saleDebts(saleId).forEach { debt ->
-                          require(debt.remainingAmount in 0..debt.originalAmount) { "Saldo piutang tidak valid." }
-                          debtPayments(debt.id).forEach { payment ->
-                              require(payment.amount > 0) { "Data pembayaran piutang tidak valid." }
-                              insertRefund(SaleRefund(saleId = saleId, sourceType = "DEBT_PAYMENT",
-                                  sourceId = payment.id, amount = payment.amount, method = payment.method, createdAt = now))
-                              refundDue = Math.addExact(refundDue, payment.amount)
-                          }
-                          receivableCancelled = Math.addExact(receivableCancelled, debt.remainingAmount)
-                          check(closeDebt(debt.id) == 1) { "Piutang gagal ditutup saat pembatalan." }
-                      }
-                      check(markCancelled(saleId, now, reason) == 1)
-                      insertAudit(AuditLog(entityType = "SALE", entityId = saleId, action = "CANCEL",
-                          reason = reason, payload = "Stok dikembalikan; piutang dibatalkan=$receivableCancelled; kewajiban pengembalian dana=$refundDue"))''')
+                      receivableCancelled = Math.addExact(receivableCancelled, debt.remainingAmount)
+                      check(closeDebt(debt.id) == 1) { "Piutang gagal ditutup saat pembatalan." }
+                  }
+                  check(markCancelled(saleId, now, reason) == 1)
+                  insertAudit(AuditLog(entityType = "SALE", entityId = saleId, action = "CANCEL",
+                      reason = reason, payload = "Stok dikembalikan; piutang dibatalkan=$receivableCancelled; kewajiban pengembalian dana=$refundDue"))'''
+          s, count = re.subn(pattern, replacement, s, count=1)
+          if count != 1:
+              raise SystemExit('cancelSale block was not found exactly once')
+          p.write_text(s)
+
           p = root / 'app/src/main/java/com/samoedra/bisa/data/BusinessRules.kt'
           s = p.read_text()
           if 'fun cancellationAmounts(' not in s:
@@ -126,13 +131,11 @@ jobs:
                   assertEquals(70_000L, amounts.refundDue)
                   assertEquals(30_000L, amounts.receivableCancelled)
               }
-
               @Test fun cancellationWithoutPaymentsHasNoRefundDue() {
                   val amounts = cancellationAmounts(emptyList(), emptyList(), listOf(75_000L))
                   assertEquals(0L, amounts.refundDue)
                   assertEquals(75_000L, amounts.receivableCancelled)
               }
-
               @Test fun cancellationRejectsNegativeAmounts() {
                   assertThrows(IllegalArgumentException::class.java) {
                       cancellationAmounts(listOf(-1L), emptyList(), emptyList())
