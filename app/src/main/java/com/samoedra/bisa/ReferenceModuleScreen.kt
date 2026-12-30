@@ -2,6 +2,8 @@ package com.samoedra.bisa
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -27,10 +29,14 @@ internal fun ReferenceModuleScreen(
     val purchases by dao.observeRecentPurchases().collectAsState(initial = emptyList())
     val debts by dao.observeOpenDebtDetails().collectAsState(initial = emptyList())
     val movements by dao.observeRecentCashMovements().collectAsState(initial = emptyList())
+    val reportTotals by dao.observeReportTotals().collectAsState(initial = ReportTotals(0, 0L, 0, 0L, 0L))
     val scope = rememberCoroutineScope()
     var paymentDebt by remember { mutableStateOf<DebtListItem?>(null) }
     var paymentAmount by remember { mutableStateOf("") }
     var paymentMethod by remember { mutableStateOf("TUNAI") }
+    var paymentBusy by remember { mutableStateOf(false) }
+    var supplierQuery by remember { mutableStateOf("") }
+    var productQuery by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var selectedProduct by remember { mutableStateOf<Long?>(null) }
     var selectedSupplier by remember { mutableStateOf<Long?>(null) }
@@ -48,7 +54,10 @@ internal fun ReferenceModuleScreen(
             (debtQuery.isBlank() || debt.partyName.contains(debtQuery.trim(), ignoreCase = true))
     }
 
-    Column(Modifier.fillMaxSize().padding(contentPadding).padding(16.dp)) {
+    Column(
+        Modifier.fillMaxSize().padding(contentPadding).padding(16.dp)
+            .then(if (route == "Pembelian") Modifier.verticalScroll(rememberScrollState()).imePadding() else Modifier)
+    ) {
         Text(route, style = MaterialTheme.typography.headlineSmall)
         if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
         when (route) {
@@ -71,20 +80,32 @@ internal fun ReferenceModuleScreen(
                 Text("Penerimaan pembelian / restok", style = MaterialTheme.typography.titleMedium)
                 Text("Pilih supplier dan satu produk. Stok diperbarui setelah transaksi tersimpan.", style = MaterialTheme.typography.bodySmall)
                 Text("Supplier", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    suppliers.forEach { supplier ->
-                        FilterChip(selected = selectedSupplier == supplier.id, onClick = { selectedSupplier = supplier.id }, label = { Text(supplier.name) })
-                    }
+                OutlinedTextField(
+                    value = supplierQuery, onValueChange = { supplierQuery = it },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Cari supplier") }
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    suppliers.filter { supplierQuery.isBlank() || it.name.contains(supplierQuery.trim(), ignoreCase = true) }
+                        .forEach { supplier ->
+                            FilterChip(selected = selectedSupplier == supplier.id, onClick = { selectedSupplier = supplier.id }, label = { Text(supplier.name) })
+                        }
                 }
                 Text("Produk", style = MaterialTheme.typography.labelLarge)
-                LazyColumn(modifier = Modifier.heightIn(max = 180.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    items(products, key = { "purchase-product-${it.id}" }) { product ->
-                        FilterChip(
-                            selected = selectedProduct == product.id,
-                            onClick = { selectedProduct = product.id; purchaseCost = product.costPrice.toString() },
-                            label = { Text("${product.name} • stok ${product.stock}") }
-                        )
-                    }
+                OutlinedTextField(
+                    value = productQuery, onValueChange = { productQuery = it },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Cari produk") }
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    products.filter { productQuery.isBlank() || it.name.contains(productQuery.trim(), ignoreCase = true) }
+                        .forEach { product ->
+                            FilterChip(
+                                selected = selectedProduct == product.id,
+                                onClick = { selectedProduct = product.id; purchaseCost = product.costPrice.toString() },
+                                label = { Text("${product.name} • stok ${product.stock}") }
+                            )
+                        }
                 }
                 OutlinedTextField(purchaseQty, { purchaseQty = it }, label = { Text("Jumlah masuk") }, singleLine = true)
                 OutlinedTextField(purchaseCost, { purchaseCost = it.filter(Char::isDigit) }, label = { Text("Harga modal per satuan (Rp)") }, singleLine = true)
@@ -111,6 +132,7 @@ internal fun ReferenceModuleScreen(
                                 message = "Pembelian #$id tersimpan. Stok berhasil ditambahkan."
                                 selectedProduct = null
                                 purchaseQty = "1"; purchaseCost = ""; purchasePaid = ""; purchaseNote = ""
+                                supplierQuery = ""; productQuery = ""
                             } catch (e: Exception) {
                                 message = e.message ?: "Pembelian gagal disimpan."
                             } finally { purchaseBusy = false }
@@ -118,8 +140,8 @@ internal fun ReferenceModuleScreen(
                     }
                 ) { Text(if (purchaseBusy) "Menyimpan..." else "Simpan Pembelian & Tambah Stok") }
                 if (purchases.isEmpty()) EmptyReferenceState("Belum ada riwayat pembelian.")
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(purchases, key = { it.id }) { purchase ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    purchases.forEach { purchase ->
                         ElevatedCard(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp)) {
                                 Text(purchase.supplierName ?: "Tanpa supplier", style = MaterialTheme.typography.titleMedium)
@@ -176,10 +198,11 @@ internal fun ReferenceModuleScreen(
                 }
             }
             "Laporan" -> {
-                SummaryMetric("Transaksi terbaru (maks. 100)", sales.size.toString())
-                SummaryMetric("Penjualan terbaru", rupiah(sales.filter { it.status != "DIBATALKAN" }.sumOf { it.total }))
-                SummaryMetric("Pembelian terbaru", rupiah(purchases.sumOf { it.total }))
-                SummaryMetric("Tagihan terbuka", rupiah(debts.sumOf { it.remainingAmount }))
+                SummaryMetric("Total transaksi penjualan", reportTotals.salesCount.toString())
+                SummaryMetric("Total seluruh penjualan", rupiah(reportTotals.salesTotal))
+                SummaryMetric("Total transaksi pembelian", reportTotals.purchaseCount.toString())
+                SummaryMetric("Total seluruh pembelian", rupiah(reportTotals.purchaseTotal))
+                SummaryMetric("Total tagihan terbuka", rupiah(reportTotals.openDebtTotal))
                 Text("Ringkasan ini memakai data lokal terbaru. Filter periode dan laporan laba-rugi rinci menyusul.", style = MaterialTheme.typography.bodySmall)
             }
             else -> EmptyReferenceState("Modul belum tersedia.")
@@ -189,30 +212,38 @@ internal fun ReferenceModuleScreen(
     if (paymentDebt != null) {
         val debt = paymentDebt!!
         AlertDialog(
-            onDismissRequest = { paymentDebt = null },
+            onDismissRequest = { if (!paymentBusy) paymentDebt = null },
             title = { Text("Pembayaran • ${debt.partyName}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Sisa tagihan: ${rupiah(debt.remainingAmount)}")
                     OutlinedTextField(paymentAmount, { paymentAmount = it.filter(Char::isDigit) }, label = { Text("Nominal pembayaran (Rp)") }, singleLine = true)
-                    OutlinedTextField(paymentMethod, { paymentMethod = it.uppercase() }, label = { Text("Metode (TUNAI/TRANSFER)") }, singleLine = true)
+                    Text("Metode pembayaran", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("TUNAI", "TRANSFER").forEach { method ->
+                            FilterChip(selected = paymentMethod == method, onClick = { paymentMethod = method }, label = { Text(method) })
+                        }
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val amount = paymentAmount.toLongOrNull()
-                    if (amount != null && amount > 0 && amount <= debt.remainingAmount && paymentMethod.isNotBlank()) {
+                TextButton(
+                    enabled = !paymentBusy && (paymentAmount.toLongOrNull() ?: 0L) in 1L..debt.remainingAmount && paymentMethod in setOf("TUNAI", "TRANSFER"),
+                    onClick = {
+                        val amount = paymentAmount.toLongOrNull() ?: return@TextButton
+                        paymentBusy = true
                         scope.launch {
                             try {
                                 operations.recordDebtPayment(debt.id, amount, paymentMethod)
                                 message = "Pembayaran berhasil dicatat."
                                 paymentDebt = null
                             } catch (e: Exception) { message = e.message ?: "Pembayaran gagal." }
+                            finally { paymentBusy = false }
                         }
-                    } else message = "Nominal pembayaran tidak valid."
-                }) { Text("Simpan Pembayaran") }
+                    }
+                ) { Text(if (paymentBusy) "Menyimpan..." else "Simpan Pembayaran") }
             },
-            dismissButton = { TextButton(onClick = { paymentDebt = null }) { Text("Batal") } }
+            dismissButton = { TextButton(enabled = !paymentBusy, onClick = { paymentDebt = null }) { Text("Batal") } }
         )
     }
 }

@@ -102,7 +102,7 @@ abstract class OperationsDao {
     @Transaction
     open suspend fun recordDebtPayment(debtId: Long, amount: Long, method: String): Long {
         require(amount > 0) { "Nominal pembayaran harus lebih dari nol." }
-        require(method.isNotBlank()) { "Metode pembayaran wajib diisi." }
+        require(method == "TUNAI" || method == "TRANSFER") { "Metode pembayaran harus TUNAI atau TRANSFER." }
         val debt = getDebt(debtId) ?: error("Utang/piutang tidak ditemukan.")
         require(debt.partyType == "CUSTOMER" || debt.partyType == "SUPPLIER") { "Jenis pihak utang/piutang tidak dikenal." }
         require(debt.remainingAmount >= amount) { "Pembayaran melebihi sisa tagihan." }

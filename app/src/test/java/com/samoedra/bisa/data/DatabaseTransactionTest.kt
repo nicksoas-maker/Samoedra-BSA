@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -260,4 +261,57 @@ class DatabaseTransactionTest {
             fail("Refund yang sudah dibayar tidak boleh diproses ulang.")
         } catch (e: IllegalStateException) { assertTrue(e.message!!.contains("sudah diselesaikan")) }
     }
+    @Test fun debtPaymentAcceptsTunaiAndTransferOnly() = runBlocking {
+        val customer = db.partyDao().addCustomer(Customer(name = "Pelanggan metode"))
+        val tunaiDebt = db.operationsDao().insertDebt(Debt(
+            partyType = "CUSTOMER", partyId = customer, referenceType = "MANUAL",
+            referenceId = 10, originalAmount = 100, remainingAmount = 100
+        ))
+        val transferDebt = db.operationsDao().insertDebt(Debt(
+            partyType = "CUSTOMER", partyId = customer, referenceType = "MANUAL",
+            referenceId = 11, originalAmount = 100, remainingAmount = 100
+        ))
+        db.operationsDao().recordDebtPayment(tunaiDebt, 30, "TUNAI")
+        db.operationsDao().recordDebtPayment(transferDebt, 40, "TRANSFER")
+        assertEquals(listOf("MASUK" to 30L), cashRows())
+        assertEquals(70L, db.operationsDao().getDebt(tunaiDebt)!!.remainingAmount)
+        assertEquals(60L, db.operationsDao().getDebt(transferDebt)!!.remainingAmount)
+    }
+
+    @Test fun debtPaymentRejectsUnknownMethodWithoutMutation() = runBlocking {
+        val customer = db.partyDao().addCustomer(Customer(name = "Pelanggan metode salah"))
+        val debtId = db.operationsDao().insertDebt(Debt(
+            partyType = "CUSTOMER", partyId = customer, referenceType = "MANUAL",
+            referenceId = 12, originalAmount = 100, remainingAmount = 100
+        ))
+        try {
+            db.operationsDao().recordDebtPayment(debtId, 25, "CASH")
+            fail("Metode selain TUNAI/TRANSFER harus ditolak.")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message.orEmpty().contains("TUNAI atau TRANSFER"))
+        }
+        assertEquals(100L, db.operationsDao().getDebt(debtId)!!.remainingAmount)
+        assertTrue(cashRows().isEmpty())
+        val c = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM debt_payments WHERE debtId=?", arrayOf(debtId))
+        c.use { assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0)) }
+    }
+
+    @Test fun reportTotalsIncludeMoreThanOneHundredRowsAndExcludeCancelledSales() = runBlocking {
+        repeat(105) { index ->
+            db.transactionDao().insertSale(Sale(
+                code = "LAPORAN-$index", subtotal = 100, discount = 0, total = 100,
+                paid = 100, status = if (index == 0) "DIBATALKAN" else "LUNAS"
+            ))
+            db.operationsDao().insertPurchase(Purchase(
+                supplierId = null, total = 50, paid = 50
+            ))
+        }
+        val totals = db.referenceDao().observeReportTotals().first()
+        assertEquals(104, totals.salesCount)
+        assertEquals(10_400L, totals.salesTotal)
+        assertEquals(105, totals.purchaseCount)
+        assertEquals(5_250L, totals.purchaseTotal)
+        assertEquals(0L, totals.openDebtTotal)
+    }
+
 }

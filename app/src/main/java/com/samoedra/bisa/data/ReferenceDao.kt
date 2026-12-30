@@ -25,6 +25,14 @@ data class PurchaseListItem(
     val createdAt: Long
 )
 
+data class ReportTotals(
+    val salesCount: Int,
+    val salesTotal: Long,
+    val purchaseCount: Int,
+    val purchaseTotal: Long,
+    val openDebtTotal: Long
+)
+
 @Dao
 interface ReferenceDao {
     @Query("""
@@ -59,4 +67,14 @@ interface ReferenceDao {
 
     @Query("SELECT * FROM cash_movements ORDER BY createdAt DESC LIMIT 100")
     fun observeRecentCashMovements(): Flow<List<CashMovement>>
+
+    @Query("""
+        SELECT
+          (SELECT COUNT(*) FROM sales WHERE status != 'DIBATALKAN') AS salesCount,
+          COALESCE((SELECT SUM(total) FROM sales WHERE status != 'DIBATALKAN'), 0) AS salesTotal,
+          (SELECT COUNT(*) FROM purchases) AS purchaseCount,
+          COALESCE((SELECT SUM(total) FROM purchases), 0) AS purchaseTotal,
+          COALESCE((SELECT SUM(remainingAmount) FROM debts WHERE remainingAmount > 0), 0) AS openDebtTotal
+    """)
+    fun observeReportTotals(): Flow<ReportTotals>
 }
