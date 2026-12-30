@@ -47,6 +47,7 @@ abstract class OperationsDao {
     @Transaction
     open suspend fun receivePurchase(supplierId: Long?, lines: List<PurchaseLine>, paidAmount: Long = 0L, method: String = "TUNAI", note: String? = null): Long {
         require(lines.isNotEmpty()) { "Belum ada barang pembelian." }
+        require(method.isNotBlank()) { "Metode pembayaran wajib diisi." }
         require(lines.all { it.quantity > 0 && it.quantity.isFinite() && it.unitCost >= 0 }) { "Jumlah atau harga modal tidak valid." }
         val products = lines.map { line ->
             val product = getProduct(line.productId) ?: error("Produk pembelian tidak ditemukan.")

@@ -61,6 +61,19 @@ class DatabaseTransactionTest {
         c.use { assertTrue(it.moveToFirst()); assertEquals("PERLU_DIKEMBALIKAN", it.getString(0)) }
     }
 
+    @Test fun nonCashPurchaseDoesNotChangeCashLedger() = runBlocking {
+        val id = product(0.0)
+        db.operationsDao().receivePurchase(null, listOf(PurchaseLine(id, 1.0, 100)), 100, "TRANSFER")
+        assertTrue(cashRows().isEmpty())
+    }
+
+    @Test fun recordExpenseWritesExpenseAndCashOutAtomically() = runBlocking {
+        db.financeDao().recordExpense("Biaya kirim", "Operasional", 25_000, "TUNAI")
+        assertEquals(listOf("KELUAR" to 25_000L), cashRows())
+        val c = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM expenses")
+        c.use { assertTrue(it.moveToFirst()); assertEquals(1, it.getInt(0)) }
+    }
+
     @Test fun purchaseRecordsPaidAmountAndSupplierDebt() = runBlocking {
         val id = product(0.0)
         val supplier = db.partyDao().addSupplier(Supplier(name = "Supplier Uji"))

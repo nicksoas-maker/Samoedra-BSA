@@ -87,6 +87,7 @@ abstract class TransactionDao {
     ): SaleResult {
         require(lines.isNotEmpty()) { "Keranjang masih kosong." }
         require(discount >= 0 && paid >= 0) { "Nilai pembayaran tidak valid." }
+        require(method.isNotBlank()) { "Metode pembayaran wajib diisi." }
         val now = System.currentTimeMillis()
         val groupedQty = lines.groupBy { it.productId }.mapValues { (_, rows) -> rows.sumOf { it.quantity } }
         val productCache = groupedQty.mapValues { (id, qty) ->
@@ -99,10 +100,10 @@ abstract class TransactionDao {
             val p = productCache.getValue(line.productId)
             Triple(line, p, BusinessRules.lineTotal(line.quantity, line.unitPrice, line.discount))
         }
-        val subtotal = snapshots.sumOf { it.third }
+        val subtotal = snapshots.fold(0L) { sum, row -> BusinessRules.checkedAdd(sum, row.third) }
         val total = BusinessRules.saleTotal(subtotal, discount)
         require(total > 0) { "Total transaksi harus lebih dari nol." }
-        require(paid <= total || method == "TUNAI") { "Pembayaran melebihi tagihan." }
+        require(paid <= total || method.equals("TUNAI", ignoreCase = true)) { "Pembayaran melebihi tagihan." }
         require(paid >= total || customerId != null) { "Pilih pelanggan untuk transaksi kredit atau pembayaran sebagian." }
         val actualPaid = minOf(paid, total)
         val saleId = insertSale(Sale(
