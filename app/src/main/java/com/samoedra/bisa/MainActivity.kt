@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.ImeAction
 import com.samoedra.bisa.data.*
@@ -64,7 +65,7 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
     val cashierProducts = products.filter { productQuery.isBlank() || productQuery.trim().let { q -> it.name.contains(q, true) || (it.barcode?.contains(q, true) == true) } }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("Samoedra BiSA") }, actions = {
+        topBar = { TopAppBar(title = { Column { Text("SAMOEDRA BiSA", style = MaterialTheme.typography.titleMedium); Text("Satu aplikasi. Seluruh bisnis terkendali.", style = MaterialTheme.typography.labelSmall) } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF1565C0), titleContentColor = Color.White, actionIconContentColor = Color.White), actions = {
             if (selected == "Produk") IconButton(onClick = { showAdd = true }) { Icon(Icons.Default.Add, "Tambah produk") }
             if (selected == "Pelanggan" || selected == "Supplier") IconButton(onClick = { showPartyAdd = true }) { Icon(Icons.Default.PersonAdd, "Tambah data") }
         }) },
@@ -93,9 +94,52 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
             }, style = MaterialTheme.typography.headlineSmall) }
             when (selected) {
                 "Beranda" -> {
-                    item { SummaryCard("Produk tersimpan", products.size.toString()) }
-                    item { SummaryCard("Pelanggan", customers.size.toString()) }
-                    item { SummaryCard("Supplier", suppliers.size.toString()) }
+                    item {
+                        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF2FF))) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("RINGKASAN USAHA", color = Color(0xFF174EA6), style = MaterialTheme.typography.labelLarge)
+                                Text("Pantau aktivitas toko dalam satu layar.", style = MaterialTheme.typography.titleMedium, color = Color(0xFF16345B))
+                                Text("Data tersimpan lokal di perangkat", style = MaterialTheme.typography.bodySmall, color = Color(0xFF52657D))
+                            }
+                        }
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SummaryCardCompact("PRODUK", products.size.toString(), Modifier.weight(1f))
+                            SummaryCardCompact("PELANGGAN", customers.size.toString(), Modifier.weight(1f))
+                        }
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SummaryCardCompact("SUPPLIER", suppliers.size.toString(), Modifier.weight(1f))
+                            SummaryCardCompact("BIAYA TERBARU", expenses.size.toString(), Modifier.weight(1f))
+                        }
+                    }
+                    item { Text("MENU UTAMA", style = MaterialTheme.typography.titleMedium, color = Color(0xFF17365D)) }
+                    item {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ModuleTile("Kasir", "Penjualan", Icons.Default.PointOfSale, Modifier.weight(1f)) { selected = "Kasir" }
+                            ModuleTile("Produk", "Stok & harga", Icons.Default.Inventory2, Modifier.weight(1f)) { selected = "Produk" }
+                        }
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ModuleTile("Pembelian", "Barang masuk", Icons.Default.ShoppingCart, Modifier.weight(1f)) { selected = "Pembelian" }
+                            ModuleTile("Pelanggan", "Data pelanggan", Icons.Default.People, Modifier.weight(1f)) { selected = "Pelanggan" }
+                        }
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ModuleTile("Supplier", "Data pemasok", Icons.Default.LocalShipping, Modifier.weight(1f)) { selected = "Supplier" }
+                            ModuleTile("Utang-Piutang", "Tagihan", Icons.Default.AccountBalanceWallet, Modifier.weight(1f)) { selected = "Utang-Piutang" }
+                        }
+                    }
+                    item {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ModuleTile("Arus Kas", "Kas masuk/keluar", Icons.Default.AccountBalance, Modifier.weight(1f)) { selected = "Arus Kas" }
+                            ModuleTile("Laporan", "Rekap usaha", Icons.Default.Assessment, Modifier.weight(1f)) { selected = "Laporan" }
+                        }
+                    }
                     item {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { showExpenseAdd = true }, modifier = Modifier.weight(1f)) { Text("Catat Biaya") }
@@ -356,6 +400,23 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
         Text(label, style = MaterialTheme.typography.labelLarge)
         Text(value, style = MaterialTheme.typography.headlineMedium)
     } }
+}
+@Composable private fun SummaryCardCompact(label: String, value: String, modifier: Modifier = Modifier) {
+    ElevatedCard(modifier, colors = CardDefaults.elevatedCardColors(containerColor = Color(0xFFF4F7FC))) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFF53657D))
+            Text(value, style = MaterialTheme.typography.headlineSmall, color = Color(0xFF174EA6))
+        }
+    }
+}
+@Composable private fun ModuleTile(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    ElevatedCard(onClick = onClick, modifier = modifier, colors = CardDefaults.elevatedCardColors(containerColor = Color.White)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, contentDescription = title, tint = Color(0xFF1565C0), modifier = Modifier.size(27.dp))
+            Text(title, style = MaterialTheme.typography.titleSmall, color = Color(0xFF17365D))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF64748B))
+        }
+    }
 }
 @Composable private fun PartyCard(name: String, phone: String, address: String) {
     ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) {
