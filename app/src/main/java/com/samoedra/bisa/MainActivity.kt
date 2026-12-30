@@ -19,13 +19,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val db = BisaDatabase.get(this)
-        setContent { MaterialTheme { BisaHome(ProductRepository(db.productDao()), db.partyDao(), db.transactionDao(), db.financeDao()) } }
+        setContent { MaterialTheme { BisaHome(ProductRepository(db.productDao()), db.partyDao(), db.transactionDao(), db.financeDao(), db.referenceDao(), db.operationsDao()) } }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BisaHome(repository: ProductRepository, parties: PartyDao, transactions: TransactionDao, finance: FinanceDao) {
+private fun BisaHome(repository: ProductRepository, parties: PartyDao, transactions: TransactionDao, finance: FinanceDao, reference: ReferenceDao, operations: OperationsDao) {
     val scope = rememberCoroutineScope()
     val products by repository.products.collectAsState(initial = emptyList())
     val customers by parties.observeCustomers().collectAsState(initial = emptyList())
@@ -55,23 +55,26 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
         }) },
         bottomBar = {
             NavigationBar {
-                listOf("Beranda", "Produk", "Kasir", "Pelanggan", "Supplier").forEach { item ->
+                listOf("Beranda", "Produk", "Kasir", "Pelanggan", "Lainnya").forEach { item ->
                     NavigationBarItem(selected == item, onClick = { selected = item },
                         icon = { Icon(when(item) {
                             "Produk" -> Icons.Default.Inventory2
                             "Kasir" -> Icons.Default.PointOfSale
                             "Pelanggan" -> Icons.Default.People
                             "Supplier" -> Icons.Default.LocalShipping
+                            "Lainnya" -> Icons.Default.Menu
                             else -> Icons.Default.Home
                         }, item) }, label = { Text(item) })
                 }
             }
         }
     ) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (selected in listOf("Pembelian", "Utang-Piutang", "Riwayat Penjualan", "Arus Kas", "Laporan")) {
+            ReferenceModuleScreen(selected, reference, operations)
+        } else LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Text(when(selected) {
                 "Produk" -> "Produk"; "Pelanggan" -> "Data Pelanggan"; "Supplier" -> "Data Supplier"
-                "Lainnya" -> "Modul lainnya"; else -> "Ringkasan Usaha"
+                "Lainnya" -> "Semua Modul"; else -> "Ringkasan Usaha"
             }, style = MaterialTheme.typography.headlineSmall) }
             when (selected) {
                 "Beranda" -> {
@@ -189,7 +192,16 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
                     if (suppliers.isEmpty()) item { Text("Belum ada data supplier.") }
                 }
                 else -> {
-                    item { Text("Modul pembelian, stok, utang-piutang, keuangan, laporan, backup dan printer masih dalam pengembangan.") }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Pembelian", "Utang-Piutang", "Riwayat Penjualan", "Arus Kas", "Laporan").forEach { module ->
+                                OutlinedButton(onClick = { selected = module }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(module)
+                                }
+                            }
+                            Text("Menu operasional mengikuti alur aplikasi kasir referensi. Modul lain ditambahkan bertahap.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
             }
         }
