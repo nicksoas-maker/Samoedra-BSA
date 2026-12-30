@@ -22,7 +22,6 @@ internal object LegacyDatabaseMigrator {
         }
         val oldFile = context.getDatabasePath(LEGACY_FILE)
         if (!oldFile.exists()) {
-            setMarker(target, "no_legacy_database")
             return
         }
         val source = SQLiteDatabase.openDatabase(oldFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
@@ -91,7 +90,15 @@ internal object LegacyDatabaseMigrator {
                 copy(source, target, "debts") { c -> ContentValues().apply {
                     val id = c.lng("id"); put("id", id); put("partyType", c.str("partyType") ?: "SUPPLIER")
                     put("partyId", c.lng("partyId")); put("referenceType", "LEGACY"); put("referenceId", id)
-                    put("originalAmount", c.lng("amount")); put("remainingAmount", c.lng("amount"))
+                    val original = c.lng("amount")
+                    val alreadyPaid = if (source.tableExists("debt_payments")) {
+                        source.rawQuery(
+                            "SELECT COALESCE(SUM(amount),0) FROM debt_payments WHERE debtId=?",
+                            arrayOf(id.toString())
+                        ).use { if (it.moveToFirst()) it.getLong(0) else 0L }
+                    } else 0L
+                    put("originalAmount", original)
+                    put("remainingAmount", (original - alreadyPaid).coerceAtLeast(0L))
                     put("createdAt", c.lng("createdAt")); c.optLong("dueAt")?.let { put("dueAt", it) }
                     put("note", c.str("note") ?: "")
                 } }
