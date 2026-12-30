@@ -65,6 +65,7 @@ interface ProductDao {
 @Database(entities = [Product::class, Category::class, Customer::class, Supplier::class, Sale::class, SaleItem::class, Payment::class, Purchase::class, PurchaseItem::class, StockMovement::class, Expense::class, Debt::class, DebtPayment::class, CashSession::class, Setting::class, AuditLog::class], version = 1, exportSchema = false)
 abstract class BusinessDatabase : RoomDatabase() {
     abstract fun products(): ProductDao
+    abstract fun sales(): SalesDao
     companion object {
         @Volatile private var INSTANCE: BusinessDatabase? = null
         fun get(context: Context): BusinessDatabase = INSTANCE ?: synchronized(this) {
