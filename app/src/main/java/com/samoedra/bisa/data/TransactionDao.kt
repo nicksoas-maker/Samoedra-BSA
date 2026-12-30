@@ -163,12 +163,15 @@ abstract class TransactionDao {
             insertRefund(SaleRefund(saleId = saleId, sourceType = "DEBT_PAYMENT",
                 sourceId = payment.id, amount = payment.amount, method = payment.method, createdAt = now))
         }
-        val cashRefund = checkoutPayments.filter { it.method.equals("TUNAI", true) }.sumOf { it.amount } +
-            collectedDebtPayments.filter { it.method.equals("TUNAI", true) }.sumOf { it.amount }
-        if (cashRefund > 0L) {
-            insertCashMovement(CashMovement(direction = "KELUAR", amount = cashRefund,
+        checkoutPayments.forEach { payment ->
+            insertCashMovement(CashMovement(direction = "KELUAR", amount = payment.amount,
                 source = "PENGEMBALIAN_PEMBATALAN_PENJUALAN", referenceId = saleId,
-                method = "TUNAI", createdAt = now))
+                method = payment.method, createdAt = now))
+        }
+        collectedDebtPayments.forEach { payment ->
+            insertCashMovement(CashMovement(direction = "KELUAR", amount = payment.amount,
+                source = "PENGEMBALIAN_PEMBATALAN_PENJUALAN", referenceId = saleId,
+                method = payment.method, createdAt = now))
         }
         debts.forEach { debt ->
             check(closeDebt(debt.id) == 1) { "Piutang gagal ditutup saat pembatalan." }
