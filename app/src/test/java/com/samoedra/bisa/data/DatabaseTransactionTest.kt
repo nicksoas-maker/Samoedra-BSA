@@ -1,6 +1,7 @@
 package com.samoedra.bisa.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
@@ -30,6 +31,39 @@ class DatabaseTransactionTest {
     private fun cashRows(): List<Pair<String, Long>> {
         val cursor = db.openHelper.readableDatabase.query("SELECT direction, amount FROM cash_movements ORDER BY id")
         return cursor.use { buildList { while (it.moveToNext()) add(it.getString(0) to it.getLong(1)) } }
+    }
+
+    @Test fun legacyDatabaseImportPreservesProductsDebtPaymentsAndCashDirection() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val oldFile = context.getDatabasePath("samoedra_bisa.db")
+        oldFile.parentFile?.mkdirs()
+        context.deleteDatabase("samoedra_bisa.db")
+        val legacy = SQLiteDatabase.openOrCreateDatabase(oldFile, null)
+        try {
+            legacy.execSQL("CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, categoryId INTEGER, barcode TEXT, unit TEXT, buyPrice INTEGER, sellPrice INTEGER, stock REAL, minStock REAL, isActive INTEGER, updatedAt INTEGER)")
+            legacy.execSQL("INSERT INTO products VALUES (7,'Produk Lama',NULL,NULL,'pcs',55,90,12,2,1,1234)")
+            legacy.execSQL("CREATE TABLE debts (id INTEGER PRIMARY KEY, partyType TEXT, partyId INTEGER, amount INTEGER, dueAt INTEGER, note TEXT, createdAt INTEGER)")
+            legacy.execSQL("INSERT INTO debts VALUES (8,'RECEIVABLE',9,100,4567,'Catatan utang lama',1234)")
+            legacy.execSQL("CREATE TABLE debt_payments (id INTEGER PRIMARY KEY, debtId INTEGER, amount INTEGER, paidAt INTEGER)")
+            legacy.execSQL("INSERT INTO debt_payments VALUES (11,8,30,2000)")
+            legacy.execSQL("CREATE TABLE cash_movements (id INTEGER PRIMARY KEY, direction TEXT, amount INTEGER, source TEXT, referenceId INTEGER, createdAt INTEGER)")
+            legacy.execSQL("INSERT INTO cash_movements VALUES (12,'IN',30,'PEMBAYARAN_TAGIHAN',8,2000)")
+        } finally {
+            legacy.close()
+        }
+
+        LegacyDatabaseMigrator.importIfNeeded(context, db)
+        val importedProduct = db.productDao().find(7)!!
+        assertEquals(55L, importedProduct.costPrice)
+        assertEquals(12.0, importedProduct.stock, 0.001)
+        val debt = db.operationsDao().getDebt(8)!!
+        assertEquals("CUSTOMER", debt.partyType)
+        assertEquals(100L, debt.originalAmount)
+        assertEquals(70L, debt.remainingAmount)
+        assertEquals(4567L, debt.dueAt)
+        assertEquals("Catatan utang lama", debt.note)
+        assertEquals(listOf("MASUK" to 30L), cashRows())
+        context.deleteDatabase("samoedra_bisa.db")
     }
 
     @Test fun cashSaleRecordsCashIn() = runBlocking {
