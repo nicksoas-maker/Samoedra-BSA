@@ -66,6 +66,7 @@ interface ProductDao {
 abstract class BusinessDatabase : RoomDatabase() {
     abstract fun products(): ProductDao
     abstract fun sales(): SalesDao
+    abstract fun purchases(): PurchasesDao
     companion object {
         @Volatile private var INSTANCE: BusinessDatabase? = null
         fun get(context: Context): BusinessDatabase = INSTANCE ?: synchronized(this) {
