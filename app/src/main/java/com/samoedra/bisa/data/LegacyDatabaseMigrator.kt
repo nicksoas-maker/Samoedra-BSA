@@ -53,7 +53,11 @@ internal object LegacyDatabaseMigrator {
                     val id = c.lng("id"); put("id", id); put("code", "LEGACY-" + id)
                     c.optLong("customerId")?.let { put("customerId", it) }
                     put("subtotal", c.lng("total")); put("discount", 0); put("total", c.lng("total"))
-                    put("paid", c.lng("paid")); put("status", c.str("status") ?: "COMPLETED")
+                    val paid = c.lng("paid")
+                    val total = c.lng("total")
+                    val oldStatus = c.str("status") ?: ""
+                    put("paid", paid)
+                    put("status", if (oldStatus == "DIBATALKAN") "DIBATALKAN" else if (paid >= total) "LUNAS" else "KREDIT")
                     put("createdAt", c.lng("createdAt"))
                 } }
                 copy(source, target, "sale_items") { c -> ContentValues().apply {
@@ -88,7 +92,9 @@ internal object LegacyDatabaseMigrator {
                     put("amount", c.lng("amount")); put("createdAt", c.lng("createdAt"))
                 } }
                 copy(source, target, "debts") { c -> ContentValues().apply {
-                    val id = c.lng("id"); put("id", id); put("partyType", c.str("partyType") ?: "SUPPLIER")
+                    val id = c.lng("id"); put("id", id)
+                    val oldParty = c.str("partyType") ?: "SUPPLIER"
+                    put("partyType", if (oldParty.equals("RECEIVABLE", true)) "CUSTOMER" else if (oldParty.equals("PAYABLE", true)) "SUPPLIER" else oldParty)
                     put("partyId", c.lng("partyId")); put("referenceType", "LEGACY"); put("referenceId", id)
                     val original = c.lng("amount")
                     val alreadyPaid = if (source.tableExists("debt_payments")) {
@@ -121,7 +127,9 @@ internal object LegacyDatabaseMigrator {
                     c.optString("detail")?.let { put("payload", it) }; put("createdAt", c.lng("createdAt"))
                 } }
                 copy(source, target, "cash_movements") { c -> ContentValues().apply {
-                    put("id", c.lng("id")); put("direction", c.str("direction") ?: "KELUAR")
+                    put("id", c.lng("id"))
+                    val oldDirection = c.str("direction") ?: "OUT"
+                    put("direction", if (oldDirection.equals("IN", true) || oldDirection.equals("MASUK", true)) "MASUK" else "KELUAR")
                     put("amount", c.lng("amount")); put("source", c.str("source") ?: "LEGACY")
                     c.optLong("referenceId")?.let { put("referenceId", it) }
                     put("method", c.str("method") ?: "TUNAI"); put("createdAt", c.lng("createdAt"))
