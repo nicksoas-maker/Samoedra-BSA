@@ -27,7 +27,10 @@ abstract class BisaDatabase : RoomDatabase() {
     companion object {
         @Volatile private var INSTANCE: BisaDatabase? = null
         fun get(context: Context): BisaDatabase = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BisaDatabase::class.java, "samoedra_bisa_phase7.db").build().also { INSTANCE = it }
+            INSTANCE ?: Room.databaseBuilder(context.applicationContext, BisaDatabase::class.java, "samoedra_bisa_phase7.db").build().also {
+                LegacyDatabaseMigrator.importIfNeeded(context.applicationContext, it)
+                INSTANCE = it
+            }
         }
         internal fun clearAfterClose(closed: BisaDatabase) = synchronized(this) {
             if (INSTANCE === closed) INSTANCE = null
