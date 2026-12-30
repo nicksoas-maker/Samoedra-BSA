@@ -39,6 +39,9 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
     var cost by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("") }
     var stock by remember { mutableStateOf("0") }
+    var barcode by remember { mutableStateOf("") }
+    var minimumStock by remember { mutableStateOf("0") }
+    var unit by remember { mutableStateOf("pcs") }
     var showAdd by remember { mutableStateOf(false) }
     var showPartyAdd by remember { mutableStateOf(false) }
     var showExpenseAdd by remember { mutableStateOf(false) }
@@ -295,11 +298,14 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
                 OutlinedTextField(cost, { cost = it }, label = { Text("Harga modal (Rp)") }, singleLine = true)
                 OutlinedTextField(price, { price = it }, label = { Text("Harga jual (Rp)") }, singleLine = true)
                 OutlinedTextField(stock, { stock = it }, label = { Text("Stok awal") }, singleLine = true)
+                OutlinedTextField(barcode, { barcode = it }, label = { Text("Barcode / kode produk") }, singleLine = true)
+                OutlinedTextField(minimumStock, { minimumStock = it }, label = { Text("Batas stok minimum") }, singleLine = true)
+                OutlinedTextField(unit, { unit = it }, label = { Text("Satuan dasar") }, singleLine = true)
             } },
             confirmButton = { TextButton(onClick = {
-                val c = cost.toLongOrNull(); val s = price.toLongOrNull(); val q = stock.toDoubleOrNull()
-                if (name.isNotBlank() && c != null && s != null && q != null && c >= 0 && s >= 0 && q >= 0) {
-                    scope.launch { repository.add(Product(name = name.trim(), costPrice = c, sellPrice = s, stock = q)); showAdd = false; name = ""; cost = ""; price = ""; stock = "0" }
+                val c = cost.toLongOrNull(); val s = price.toLongOrNull(); val q = stock.toDoubleOrNull(); val min = minimumStock.toDoubleOrNull()
+                if (name.isNotBlank() && c != null && s != null && q != null && min != null && c >= 0 && s >= 0 && q >= 0 && min >= 0 && unit.isNotBlank()) {
+                    scope.launch { repository.add(Product(name = name.trim(), barcode = barcode.trim().ifBlank { null }, costPrice = c, sellPrice = s, stock = q, minimumStock = min, unit = unit.trim())); showAdd = false; name = ""; cost = ""; price = ""; stock = "0"; barcode = ""; minimumStock = "0"; unit = "pcs" }
                 }
             }) { Text("Simpan") } },
             dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Batal") } }
