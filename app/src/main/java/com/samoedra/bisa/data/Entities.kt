@@ -39,7 +39,7 @@ data class SaleItem(@PrimaryKey(autoGenerate = true) val id: Long = 0, val saleI
 data class Payment(@PrimaryKey(autoGenerate = true) val id: Long = 0, val saleId: Long, val amount: Long, val method: String, val paidAt: Long = System.currentTimeMillis())
 
 @Entity(tableName = "purchases")
-data class Purchase(@PrimaryKey(autoGenerate = true) val id: Long = 0, val supplierId: Long?, val total: Long, val createdAt: Long = System.currentTimeMillis())
+data class Purchase(@PrimaryKey(autoGenerate = true) val id: Long = 0, val supplierId: Long?, val total: Long, val paid: Long = 0, val createdAt: Long = System.currentTimeMillis())
 
 @Entity(tableName = "purchase_items")
 data class PurchaseItem(@PrimaryKey(autoGenerate = true) val id: Long = 0, val purchaseId: Long, val productId: Long, val quantity: Double, val unitCost: Long)
@@ -76,3 +76,7 @@ data class SaleRefund(
     val status: String = "PERLU_DIKEMBALIKAN",
     val createdAt: Long = System.currentTimeMillis()
 )
+
+
+@Entity(tableName = "cash_movements", indices = [Index("createdAt"), Index("source")])
+data class CashMovement(@PrimaryKey(autoGenerate = true) val id: Long = 0, val direction: String, val amount: Long, val source: String, val referenceId: Long? = null, val method: String = "TUNAI", val createdAt: Long = System.currentTimeMillis())
