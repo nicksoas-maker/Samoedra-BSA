@@ -65,7 +65,7 @@ abstract class OperationsDao {
             insertStockMovement(StockMovement(productId = product.id, movementType = "PEMBELIAN",
                 quantityDelta = line.quantity, referenceType = "PURCHASE", referenceId = id, reason = note))
         }
-        if (paidAmount > 0L) {
+        if (paidAmount > 0L && method.equals("TUNAI", ignoreCase = true)) {
             insertCashMovement(CashMovement(direction = "KELUAR", amount = paidAmount,
                 source = "PEMBAYARAN_PEMBELIAN", referenceId = id, method = method, createdAt = now))
         }

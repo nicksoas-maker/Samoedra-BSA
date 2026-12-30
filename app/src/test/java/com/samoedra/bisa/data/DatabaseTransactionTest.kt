@@ -39,6 +39,19 @@ class DatabaseTransactionTest {
         assertEquals(listOf("MASUK" to 200L), cashRows())
     }
 
+    @Test fun finalCustomerInstallmentMarksSalePaidAndLunas() = runBlocking {
+        val id = product()
+        val customer = db.partyDao().addCustomer(Customer(name = "Customer lunas"))
+        val sale = db.transactionDao().checkout("LUNAS", customer, listOf(CartLine(id, 1.0, 100)), 0, 40, "TRANSFER")
+        val c = db.openHelper.readableDatabase.query("SELECT id FROM debts WHERE referenceId=?", arrayOf(sale.saleId))
+        val debt = c.use { assertTrue(it.moveToFirst()); it.getLong(0) }
+        db.operationsDao().recordDebtPayment(debt, 60, "TRANSFER")
+        val updated = db.transactionDao().sale(sale.saleId)!!
+        assertEquals(100L, updated.paid)
+        assertEquals("LUNAS", updated.status)
+        assertTrue(cashRows().isEmpty())
+    }
+
     @Test fun nonCashSaleAndCancellationDoNotChangeCashLedger() = runBlocking {
         val id = product()
         val sale = db.transactionDao().checkout("SALE-NONCASH", null, listOf(CartLine(id, 1.0, 100)), 0, 100, "TRANSFER")

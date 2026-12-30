@@ -43,6 +43,6 @@ fun cancellationAmounts(salePayments: List<Long>, debtPayments: List<Long>, open
     }
     return CancellationAmounts(
         refundDue = (salePayments + debtPayments).fold(0L) { total, amount -> BusinessRules.checkedAdd(total, amount) },
-        receivableCancelled = openReceivables.fold(0L) { total, amount -> Math.addExact(total, amount) }
+        receivableCancelled = openReceivables.fold(0L) { total, amount -> BusinessRules.checkedAdd(total, amount) }
     )
 }

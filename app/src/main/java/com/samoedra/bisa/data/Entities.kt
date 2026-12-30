@@ -42,7 +42,7 @@ data class Payment(@PrimaryKey(autoGenerate = true) val id: Long = 0, val saleId
 data class Purchase(@PrimaryKey(autoGenerate = true) val id: Long = 0, val supplierId: Long?, val total: Long, val paid: Long = 0, val createdAt: Long = System.currentTimeMillis())
 
 @Entity(tableName = "purchase_items")
-data class PurchaseItem(@PrimaryKey(autoGenerate = true) val id: Long = 0, val purchaseId: Long, val productId: Long, val quantity: Double, val unitCost: Long)
+data class PurchaseItem(@PrimaryKey(autoGenerate = true) val id: Long = 0, val purchaseId: Long, val productId: Long, val quantity: Double, val unitCost: Long, val productNameSnapshot: String? = null, val lineTotal: Long? = null)
 
 @Entity(tableName = "stock_movements", indices = [Index("productId")])
 data class StockMovement(@PrimaryKey(autoGenerate = true) val id: Long = 0, val productId: Long, val movementType: String, val quantityDelta: Double, val referenceType: String, val referenceId: Long?, val reason: String?, val createdAt: Long = System.currentTimeMillis())
@@ -51,7 +51,7 @@ data class StockMovement(@PrimaryKey(autoGenerate = true) val id: Long = 0, val 
 data class Expense(@PrimaryKey(autoGenerate = true) val id: Long = 0, val title: String, val category: String, val amount: Long, val createdAt: Long = System.currentTimeMillis())
 
 @Entity(tableName = "debts")
-data class Debt(@PrimaryKey(autoGenerate = true) val id: Long = 0, val partyType: String, val partyId: Long, val referenceType: String, val referenceId: Long, val originalAmount: Long, val remainingAmount: Long, val createdAt: Long = System.currentTimeMillis())
+data class Debt(@PrimaryKey(autoGenerate = true) val id: Long = 0, val partyType: String, val partyId: Long, val referenceType: String, val referenceId: Long, val originalAmount: Long, val remainingAmount: Long, val createdAt: Long = System.currentTimeMillis(), val dueAt: Long? = null, val note: String = "")
 
 @Entity(tableName = "debt_payments")
 data class DebtPayment(@PrimaryKey(autoGenerate = true) val id: Long = 0, val debtId: Long, val amount: Long, val method: String, val createdAt: Long = System.currentTimeMillis())

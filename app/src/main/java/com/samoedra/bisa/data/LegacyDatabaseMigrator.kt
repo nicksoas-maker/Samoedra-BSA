@@ -74,6 +74,8 @@ internal object LegacyDatabaseMigrator {
                 copy(source, target, "purchase_items") { c -> ContentValues().apply {
                     put("id", c.lng("id")); put("purchaseId", c.lng("purchaseId")); put("productId", c.lng("productId"))
                     put("quantity", c.dbl("qty")); put("unitCost", c.lng("unitCost"))
+                    c.optString("productName")?.let { put("productNameSnapshot", it) }
+                    c.optLong("lineTotal")?.let { put("lineTotal", it) }
                 } }
                 copy(source, target, "stock_movements") { c -> ContentValues().apply {
                     put("id", c.lng("id")); put("productId", c.lng("productId"))
@@ -90,7 +92,8 @@ internal object LegacyDatabaseMigrator {
                     val id = c.lng("id"); put("id", id); put("partyType", c.str("partyType") ?: "SUPPLIER")
                     put("partyId", c.lng("partyId")); put("referenceType", "LEGACY"); put("referenceId", id)
                     put("originalAmount", c.lng("amount")); put("remainingAmount", c.lng("amount"))
-                    put("createdAt", c.lng("createdAt"))
+                    put("createdAt", c.lng("createdAt")); c.optLong("dueAt")?.let { put("dueAt", it) }
+                    put("note", c.str("note") ?: "")
                 } }
                 copy(source, target, "debt_payments") { c -> ContentValues().apply {
                     put("id", c.lng("id")); put("debtId", c.lng("debtId")); put("amount", c.lng("amount"))
