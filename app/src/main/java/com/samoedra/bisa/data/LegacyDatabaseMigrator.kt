@@ -97,7 +97,11 @@ internal object LegacyDatabaseMigrator {
                     put("partyType", if (oldParty.equals("RECEIVABLE", true)) "CUSTOMER" else if (oldParty.equals("PAYABLE", true)) "SUPPLIER" else oldParty)
                     put("partyId", c.lng("partyId")); put("referenceType", "LEGACY"); put("referenceId", id)
                     val original = c.lng("amount")
-                    val alreadyPaid = if (source.tableExists("debt_payments")) {
+                    val hasDebtPayments = source.rawQuery(
+                        "SELECT 1 FROM sqlite_master WHERE type=? AND name=?",
+                        arrayOf("table", "debt_payments")
+                    ).use { it.moveToFirst() }
+                    val alreadyPaid = if (hasDebtPayments) {
                         source.rawQuery(
                             "SELECT COALESCE(SUM(amount),0) FROM debt_payments WHERE debtId=?",
                             arrayOf(id.toString())
