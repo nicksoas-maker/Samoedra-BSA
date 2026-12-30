@@ -16,13 +16,14 @@ interface ProductDao {
     suspend fun find(id: Long): Product?
 }
 
-@Database(entities = [Category::class, Product::class, ProductUnit::class, Customer::class, Supplier::class, Sale::class, SaleItem::class, Payment::class, Purchase::class, PurchaseItem::class, StockMovement::class, Expense::class, Debt::class, DebtPayment::class, SaleRefund::class, CashSession::class, Setting::class, AuditLog::class], version = 1, exportSchema = true)
+@Database(entities = [Category::class, Product::class, ProductUnit::class, Customer::class, Supplier::class, Sale::class, SaleItem::class, Payment::class, Purchase::class, PurchaseItem::class, StockMovement::class, Expense::class, Debt::class, DebtPayment::class, SaleRefund::class, CashMovement::class, CashSession::class, Setting::class, AuditLog::class], version = 1, exportSchema = true)
 abstract class BisaDatabase : RoomDatabase() {
     abstract fun productDao(): ProductDao
     abstract fun transactionDao(): TransactionDao
     abstract fun financeDao(): FinanceDao
     abstract fun reportDao(): ReportDao
     abstract fun operationsDao(): OperationsDao
+    abstract fun partyDao(): PartyDao
     companion object {
         @Volatile private var INSTANCE: BisaDatabase? = null
         fun get(context: Context): BisaDatabase = INSTANCE ?: synchronized(this) {
