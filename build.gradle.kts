@@ -1,5 +1,6 @@
 plugins {
-    id("com.android.application") version "8.10.1" apply false
+    // AGP 8.7.3 is compatible with the repository's existing Gradle 8.9 CI runner.
+    id("com.android.application") version "8.7.3" apply false
     id("org.jetbrains.kotlin.android") version "2.1.20" apply false
     id("org.jetbrains.kotlin.plugin.compose") version "2.1.20" apply false
     id("com.google.devtools.ksp") version "2.1.20-1.0.32" apply false
