@@ -62,6 +62,7 @@ internal fun ReferenceModuleScreen(
         if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
         when (route) {
             "Riwayat Penjualan" -> {
+                Text("Menampilkan maksimal 100 transaksi terbaru.", style = MaterialTheme.typography.bodySmall)
                 if (sales.isEmpty()) EmptyReferenceState("Belum ada transaksi penjualan.")
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(sales, key = { it.id }) { sale ->
@@ -139,6 +140,7 @@ internal fun ReferenceModuleScreen(
                         }
                     }
                 ) { Text(if (purchaseBusy) "Menyimpan..." else "Simpan Pembelian & Tambah Stok") }
+                Text("Riwayat pembelian terbaru (maks. 100)", style = MaterialTheme.typography.titleSmall)
                 if (purchases.isEmpty()) EmptyReferenceState("Belum ada riwayat pembelian.")
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     purchases.forEach { purchase ->
