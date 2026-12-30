@@ -1,8 +1,8 @@
 package com.samoedra.bisa.data
 
+import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import android.content.Context
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -19,8 +19,7 @@ class DatabaseTransactionTest {
 
     @Before fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Room.inMemoryDatabaseBuilder(context, BisaDatabase::class.java)
-            .allowMainThreadQueries().build()
+        db = Room.inMemoryDatabaseBuilder(context, BisaDatabase::class.java).allowMainThreadQueries().build()
     }
 
     @After fun tearDown() { db.close() }
@@ -34,59 +33,170 @@ class DatabaseTransactionTest {
     }
 
     @Test fun cashSaleRecordsCashIn() = runBlocking {
-        val productId = product()
-        val result = db.transactionDao().checkout("SALE-1", null, listOf(CartLine(productId, 2.0, 100)), 0, 200, "TUNAI")
+        val id = product()
+        val sale = db.transactionDao().checkout("SALE-1", null, listOf(CartLine(id, 2.0, 100)), 0, 200, "TUNAI")
+        assertEquals(200L, sale.total)
         assertEquals(listOf("MASUK" to 200L), cashRows())
-        assertEquals(200L, result.total)
+    }
+
+    @Test fun nonCashSaleAndCancellationDoNotChangeCashLedger() = runBlocking {
+        val id = product()
+        val sale = db.transactionDao().checkout("SALE-NONCASH", null, listOf(CartLine(id, 1.0, 100)), 0, 100, "TRANSFER")
+        db.transactionDao().cancelSale(sale.saleId, "Batal transfer")
+        assertTrue(cashRows().isEmpty())
+        val c = db.openHelper.readableDatabase.query("SELECT status FROM sale_refunds WHERE saleId=?", arrayOf(sale.saleId))
+        c.use { assertTrue(it.moveToFirst()); assertEquals("PERLU_DIKEMBALIKAN", it.getString(0)) }
     }
 
     @Test fun purchaseRecordsPaidAmountAndSupplierDebt() = runBlocking {
-        val productId = product(0.0)
-        val supplierId = db.partyDao().addSupplier(Supplier(name = "Supplier Uji"))
-        val purchaseId = db.operationsDao().receivePurchase(supplierId, listOf(PurchaseLine(productId, 2.0, 50)), paidAmount = 40, method = "TUNAI")
+        val id = product(0.0)
+        val supplier = db.partyDao().addSupplier(Supplier(name = "Supplier Uji"))
+        val purchase = db.operationsDao().receivePurchase(supplier, listOf(PurchaseLine(id, 2.0, 50)), 40, "TUNAI")
         assertEquals(listOf("KELUAR" to 40L), cashRows())
-        val cursor = db.openHelper.readableDatabase.query("SELECT paid, total FROM purchases WHERE id = " + purchaseId)
-        cursor.use { assertTrue(it.moveToFirst()); assertEquals(40L, it.getLong(0)); assertEquals(100L, it.getLong(1)) }
-        val debtCursor = db.openHelper.readableDatabase.query("SELECT partyType, remainingAmount FROM debts WHERE referenceType='PURCHASE' AND referenceId=" + purchaseId)
-        debtCursor.use { assertTrue(it.moveToFirst()); assertEquals("SUPPLIER", it.getString(0)); assertEquals(60L, it.getLong(1)) }
+        val p = db.openHelper.readableDatabase.query("SELECT paid,total FROM purchases WHERE id=?", arrayOf(purchase))
+        p.use { assertTrue(it.moveToFirst()); assertEquals(40L, it.getLong(0)); assertEquals(100L, it.getLong(1)) }
+        val d = db.openHelper.readableDatabase.query("SELECT partyType,remainingAmount FROM debts WHERE referenceId=?", arrayOf(purchase))
+        d.use { assertTrue(it.moveToFirst()); assertEquals("SUPPLIER", it.getString(0)); assertEquals(60L, it.getLong(1)) }
     }
 
-    @Test fun cancellationRestoresStockClosesReceivableAndRecordsRefund() = runBlocking {
-        val productId = product(8.0)
-        val customerId = db.partyDao().addCustomer(Customer(name = "Pelanggan Uji"))
-        val result = db.transactionDao().checkout("SALE-2", customerId, listOf(CartLine(productId, 2.0, 100)), 0, 40, "TUNAI")
-        assertEquals(6.0, db.productDao().find(productId)!!.stock, 0.001)
-        val debtIdCursor = db.openHelper.readableDatabase.query("SELECT id FROM debts WHERE referenceId=" + result.saleId)
-        val debtId = debtIdCursor.use { assertTrue(it.moveToFirst()); it.getLong(0) }
-        db.operationsDao().recordDebtPayment(debtId, 20, "TUNAI")
-        db.transactionDao().cancelSale(result.saleId, "Uji pembatalan")
-        assertEquals(8.0, db.productDao().find(productId)!!.stock, 0.001)
-        assertEquals(listOf("MASUK" to 40L, "MASUK" to 20L, "KELUAR" to 40L, "KELUAR" to 20L), cashRows())
-        val debtCursor = db.openHelper.readableDatabase.query("SELECT remainingAmount FROM debts WHERE referenceId=" + result.saleId)
+    @Test fun fullyPaidPurchaseCreatesNoSupplierDebt() = runBlocking {
+        val id = product(0.0)
+        val purchase = db.operationsDao().receivePurchase(null, listOf(PurchaseLine(id, 2.0, 50)), 100, "TUNAI")
+        val c = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM debts WHERE referenceId=?", arrayOf(purchase))
+        c.use { assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0)) }
+        assertEquals(listOf("KELUAR" to 100L), cashRows())
+    }
+
+    @Test fun purchaseOverpaymentIsRejectedWithoutMutation() = runBlocking {
+        val id = product(0.0)
+        try {
+            db.operationsDao().receivePurchase(null, listOf(PurchaseLine(id, 1.0, 100)), 101)
+            fail("Pembayaran pembelian berlebih harus ditolak.")
+        } catch (e: IllegalArgumentException) { assertTrue(e.message!!.contains("Jumlah dibayar tidak valid")) }
+        assertEquals(0.0, db.productDao().find(id)!!.stock, 0.001)
+        val c = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM purchases")
+        c.use { assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0)) }
+    }
+
+    @Test fun cancellationCreatesPendingRefundClosesReceivableAndRestoresStock() = runBlocking {
+        val id = product(8.0)
+        val customer = db.partyDao().addCustomer(Customer(name = "Pelanggan Uji"))
+        val sale = db.transactionDao().checkout("SALE-2", customer, listOf(CartLine(id, 2.0, 100)), 0, 40, "TUNAI")
+        val c = db.openHelper.readableDatabase.query("SELECT id FROM debts WHERE referenceId=?", arrayOf(sale.saleId))
+        val debt = c.use { assertTrue(it.moveToFirst()); it.getLong(0) }
+        db.operationsDao().recordDebtPayment(debt, 20, "TUNAI")
+        val before = db.transactionDao().sale(sale.saleId)!!
+        assertEquals(60L, before.paid)
+        assertEquals("KREDIT", before.status)
+        db.transactionDao().cancelSale(sale.saleId, "Uji pembatalan")
+        assertEquals(8.0, db.productDao().find(id)!!.stock, 0.001)
+        assertEquals(listOf("MASUK" to 40L, "MASUK" to 20L), cashRows())
+        val debtCursor = db.openHelper.readableDatabase.query("SELECT remainingAmount FROM debts WHERE id=?", arrayOf(debt))
         debtCursor.use { assertTrue(it.moveToFirst()); assertEquals(0L, it.getLong(0)) }
-        val refundCursor = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM sale_refunds WHERE saleId=" + result.saleId)
-        refundCursor.use { assertTrue(it.moveToFirst()); assertEquals(2, it.getInt(0)) }
+        val refunds = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM sale_refunds WHERE saleId=?", arrayOf(sale.saleId))
+        refunds.use { assertTrue(it.moveToFirst()); assertEquals(2, it.getInt(0)) }
     }
 
-    @Test fun debtPaymentCashDirectionComesFromPartyType() = runBlocking {
-        val customerId = db.partyDao().addCustomer(Customer(name = "Customer"))
-        val supplierId = db.partyDao().addSupplier(Supplier(name = "Supplier"))
-        val customerDebt = db.operationsDao().insertDebt(Debt("CUSTOMER", customerId, "MANUAL", 1, 100, 100))
-        val supplierDebt = db.operationsDao().insertDebt(Debt("SUPPLIER", supplierId, "MANUAL", 2, 100, 100))
+    @Test fun secondCancellationIsRejected() = runBlocking {
+        val id = product(5.0)
+        val sale = db.transactionDao().checkout("SALE-3", null, listOf(CartLine(id, 2.0, 100)), 0, 200, "TUNAI")
+        db.transactionDao().cancelSale(sale.saleId, "Pembatalan pertama")
+        try {
+            db.transactionDao().cancelSale(sale.saleId, "Pembatalan kedua")
+            fail("Pembatalan kedua harus ditolak.")
+        } catch (e: IllegalStateException) { assertTrue(e.message!!.contains("sudah dibatalkan")) }
+        assertEquals(5.0, db.productDao().find(id)!!.stock, 0.001)
+    }
+
+    @Test fun installmentAfterCancellationIsRejected() = runBlocking {
+        val id = product()
+        val customer = db.partyDao().addCustomer(Customer(name = "Customer"))
+        val sale = db.transactionDao().checkout("SALE-4", customer, listOf(CartLine(id, 1.0, 100)), 0, 0, "TUNAI")
+        val c = db.openHelper.readableDatabase.query("SELECT id FROM debts WHERE referenceId=?", arrayOf(sale.saleId))
+        val debt = c.use { assertTrue(it.moveToFirst()); it.getLong(0) }
+        db.transactionDao().cancelSale(sale.saleId, "Batal")
+        try {
+            db.operationsDao().recordDebtPayment(debt, 10, "TUNAI")
+            fail("Cicilan setelah pembatalan harus ditolak.")
+        } catch (e: IllegalArgumentException) { assertTrue(e.message!!.contains("melebihi sisa")) }
+    }
+
+    @Test fun overpaymentInstallmentIsRejected() = runBlocking {
+        val customer = db.partyDao().addCustomer(Customer(name = "Customer"))
+        val debt = db.operationsDao().insertDebt(Debt(
+            partyType = "CUSTOMER", partyId = customer, referenceType = "MANUAL",
+            referenceId = 1, originalAmount = 100, remainingAmount = 100
+        ))
+        try {
+            db.operationsDao().recordDebtPayment(debt, 101, "TUNAI")
+            fail("Cicilan berlebih harus ditolak.")
+        } catch (e: IllegalArgumentException) { assertTrue(e.message!!.contains("melebihi sisa")) }
+    }
+
+    @Test fun debtPaymentDirectionComesFromPartyType() = runBlocking {
+        val customer = db.partyDao().addCustomer(Customer(name = "Customer"))
+        val supplier = db.partyDao().addSupplier(Supplier(name = "Supplier"))
+        val customerDebt = db.operationsDao().insertDebt(Debt(
+            partyType = "CUSTOMER", partyId = customer, referenceType = "MANUAL",
+            referenceId = 1, originalAmount = 100, remainingAmount = 100
+        ))
+        val supplierDebt = db.operationsDao().insertDebt(Debt(
+            partyType = "SUPPLIER", partyId = supplier, referenceType = "MANUAL",
+            referenceId = 2, originalAmount = 100, remainingAmount = 100
+        ))
         db.operationsDao().recordDebtPayment(customerDebt, 30, "TUNAI")
         db.operationsDao().recordDebtPayment(supplierDebt, 40, "TUNAI")
         assertEquals(listOf("MASUK" to 30L, "KELUAR" to 40L), cashRows())
     }
 
     @Test fun unpaidPurchaseWithoutSupplierIsRejected() = runBlocking {
-        val productId = product(0.0)
+        val id = product(0.0)
         try {
-            db.operationsDao().receivePurchase(null, listOf(PurchaseLine(productId, 1.0, 100)), paidAmount = 0)
-            fail("Pembelian belum lunas tanpa supplier seharusnya ditolak.")
-        } catch (expected: IllegalArgumentException) {
-            assertTrue(expected.message!!.contains("Supplier wajib dipilih"))
-        }
-        val count = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM purchases")
-        count.use { assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0)) }
+            db.operationsDao().receivePurchase(null, listOf(PurchaseLine(id, 1.0, 100)), 0)
+            fail("Pembelian belum lunas tanpa supplier harus ditolak.")
+        } catch (e: IllegalArgumentException) { assertTrue(e.message!!.contains("Supplier wajib dipilih")) }
+        val c = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM purchases")
+        c.use { assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0)) }
+    }
+
+    @Test fun rollbackLeavesSaleStockAndCashUnchanged() = runBlocking {
+        val id = product(5.0)
+        db.openHelper.writableDatabase.execSQL("""
+            CREATE TRIGGER reject_stock_movement BEFORE INSERT ON stock_movements
+            BEGIN SELECT RAISE(ABORT, 'forced stock movement failure'); END
+        """.trimIndent())
+        try {
+            db.transactionDao().checkout("ROLLBACK", null, listOf(CartLine(id, 2.0, 100)), 0, 200, "TUNAI")
+            fail("Trigger seharusnya membatalkan transaksi.")
+        } catch (e: Exception) { assertTrue(e.message.orEmpty().contains("forced stock movement failure")) }
+        assertEquals(5.0, db.productDao().find(id)!!.stock, 0.001)
+        val c = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM sales")
+        c.use { assertTrue(it.moveToFirst()); assertEquals(0, it.getInt(0)) }
+        assertTrue(cashRows().isEmpty())
+    }
+
+    @Test fun duplicateProductsInCartDeductAggregatedStockOnce() = runBlocking {
+        val id = product(5.0)
+        db.transactionDao().checkout(
+            "DUP", null, listOf(CartLine(id, 2.0, 100), CartLine(id, 1.0, 100)), 0, 300, "TUNAI"
+        )
+        assertEquals(2.0, db.productDao().find(id)!!.stock, 0.001)
+        val c = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM stock_movements WHERE movementType='PENJUALAN'")
+        c.use { assertTrue(it.moveToFirst()); assertEquals(1, it.getInt(0)) }
+    }
+
+    @Test fun refundCashOutIsRecordedOnlyWhenRefundIsPaid() = runBlocking {
+        val id = product()
+        val sale = db.transactionDao().checkout("REFUND", null, listOf(CartLine(id, 1.0, 100)), 0, 100, "TUNAI")
+        db.transactionDao().cancelSale(sale.saleId, "Batal")
+        val c = db.openHelper.readableDatabase.query("SELECT id FROM sale_refunds WHERE saleId=?", arrayOf(sale.saleId))
+        val refundId = c.use { assertTrue(it.moveToFirst()); it.getLong(0) }
+        assertEquals(listOf("MASUK" to 100L), cashRows())
+        db.transactionDao().completeRefund(refundId)
+        assertEquals(listOf("MASUK" to 100L, "KELUAR" to 100L), cashRows())
+        try {
+            db.transactionDao().completeRefund(refundId)
+            fail("Refund yang sudah dibayar tidak boleh diproses ulang.")
+        } catch (e: IllegalStateException) { assertTrue(e.message!!.contains("sudah diselesaikan")) }
     }
 }
