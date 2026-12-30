@@ -41,6 +41,12 @@ interface ReferenceDao {
     """)
     fun observeOpenDebtDetails(): Flow<List<DebtListItem>>
 
+    @Query("SELECT * FROM products WHERE archived = 0 ORDER BY name COLLATE NOCASE")
+    fun observeProducts(): Flow<List<Product>>
+
+    @Query("SELECT * FROM suppliers ORDER BY name COLLATE NOCASE")
+    fun observeSuppliers(): Flow<List<Supplier>>
+
     @Query("SELECT * FROM sales ORDER BY createdAt DESC LIMIT 100")
     fun observeRecentSales(): Flow<List<Sale>>
 
