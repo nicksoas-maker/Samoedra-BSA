@@ -61,7 +61,7 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
     val cartSubtotal = cart.sumOf { (it.quantity * it.unitPrice).toLong() - it.discount }
     val discountValue = invoiceDiscount.toLongOrNull() ?: 0L
     val cartTotal = (cartSubtotal - discountValue).coerceAtLeast(0L)
-    val cashierProducts = products.filter { productQuery.isBlank() || productQuery.trim().let { q -> product.name.contains(q, true) || (product.barcode?.contains(q, true) == true) } }
+    val cashierProducts = products.filter { productQuery.isBlank() || productQuery.trim().let { q -> it.name.contains(q, true) || (it.barcode?.contains(q, true) == true) } }
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("Samoedra BiSA") }, actions = {
