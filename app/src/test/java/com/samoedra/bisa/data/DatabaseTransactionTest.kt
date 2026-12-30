@@ -56,13 +56,16 @@ class DatabaseTransactionTest {
         val customerId = db.partyDao().addCustomer(Customer(name = "Pelanggan Uji"))
         val result = db.transactionDao().checkout("SALE-2", customerId, listOf(CartLine(productId, 2.0, 100)), 0, 40, "TUNAI")
         assertEquals(6.0, db.productDao().find(productId)!!.stock, 0.001)
+        val debtIdCursor = db.openHelper.readableDatabase.query("SELECT id FROM debts WHERE referenceId=" + result.saleId)
+        val debtId = debtIdCursor.use { assertTrue(it.moveToFirst()); it.getLong(0) }
+        db.operationsDao().recordDebtPayment(debtId, 20, "TUNAI")
         db.transactionDao().cancelSale(result.saleId, "Uji pembatalan")
         assertEquals(8.0, db.productDao().find(productId)!!.stock, 0.001)
-        assertEquals(listOf("MASUK" to 40L, "KELUAR" to 40L), cashRows())
+        assertEquals(listOf("MASUK" to 40L, "MASUK" to 20L, "KELUAR" to 40L, "KELUAR" to 20L), cashRows())
         val debtCursor = db.openHelper.readableDatabase.query("SELECT remainingAmount FROM debts WHERE referenceId=" + result.saleId)
         debtCursor.use { assertTrue(it.moveToFirst()); assertEquals(0L, it.getLong(0)) }
         val refundCursor = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM sale_refunds WHERE saleId=" + result.saleId)
-        refundCursor.use { assertTrue(it.moveToFirst()); assertEquals(1, it.getInt(0)) }
+        refundCursor.use { assertTrue(it.moveToFirst()); assertEquals(2, it.getInt(0)) }
     }
 
     @Test fun debtPaymentCashDirectionComesFromPartyType() = runBlocking {
