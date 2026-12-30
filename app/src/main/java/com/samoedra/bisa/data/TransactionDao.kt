@@ -132,27 +132,33 @@ abstract class TransactionDao {
         }
         // Record refund obligations for checkout payments and later receivable settlements.
         // Keep original payment rows immutable for audit/history.
-        var refundDue = 0L
-        salePayments(saleId).forEach { payment ->
-            require(payment.amount > 0) { "Data pembayaran penjualan tidak valid." }
+        val checkoutPayments = salePayments(saleId)
+        val debts = saleDebts(saleId)
+        val collectedDebtPayments = debts.flatMap { debtPayments(it.id) }
+        require((checkoutPayments + collectedDebtPayments).all { it.amount > 0 }) {
+            "Data pembayaran penjualan tidak valid."
+        }
+        debts.forEach { debt ->
+            require(debt.remainingAmount in 0..debt.originalAmount) { "Saldo piutang tidak valid." }
+        }
+        val settlement = cancellationAmounts(
+            salePayments = checkoutPayments.map { it.amount },
+            debtPayments = collectedDebtPayments.map { it.amount },
+            openReceivables = debts.map { it.remainingAmount }
+        )
+        checkoutPayments.forEach { payment ->
             insertRefund(SaleRefund(saleId = saleId, sourceType = "SALE_PAYMENT",
                 sourceId = payment.id, amount = payment.amount, method = payment.method, createdAt = now))
-            refundDue = Math.addExact(refundDue, payment.amount)
         }
-        var receivableCancelled = 0L
-        saleDebts(saleId).forEach { debt ->
-            require(debt.remainingAmount in 0..debt.originalAmount) { "Saldo piutang tidak valid." }
-            debtPayments(debt.id).forEach { payment ->
-                require(payment.amount > 0) { "Data pembayaran piutang tidak valid." }
-                insertRefund(SaleRefund(saleId = saleId, sourceType = "DEBT_PAYMENT",
-                    sourceId = payment.id, amount = payment.amount, method = payment.method, createdAt = now))
-                refundDue = Math.addExact(refundDue, payment.amount)
-            }
-            receivableCancelled = Math.addExact(receivableCancelled, debt.remainingAmount)
+        collectedDebtPayments.forEach { payment ->
+            insertRefund(SaleRefund(saleId = saleId, sourceType = "DEBT_PAYMENT",
+                sourceId = payment.id, amount = payment.amount, method = payment.method, createdAt = now))
+        }
+        debts.forEach { debt ->
             check(closeDebt(debt.id) == 1) { "Piutang gagal ditutup saat pembatalan." }
         }
         check(markCancelled(saleId, now, reason) == 1)
         insertAudit(AuditLog(entityType = "SALE", entityId = saleId, action = "CANCEL",
-            reason = reason, payload = "Stok dikembalikan; piutang dibatalkan=$receivableCancelled; kewajiban pengembalian dana=$refundDue"))
+            reason = reason, payload = "Stok dikembalikan; piutang dibatalkan=${settlement.receivableCancelled}; kewajiban pengembalian dana=${settlement.refundDue}"))
     }
 }
