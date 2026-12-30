@@ -18,7 +18,8 @@ import java.util.Locale
 internal fun ReferenceModuleScreen(
     route: String,
     dao: ReferenceDao,
-    operations: OperationsDao
+    operations: OperationsDao,
+    contentPadding: PaddingValues
 ) {
     val sales by dao.observeRecentSales().collectAsState(initial = emptyList())
     val purchases by dao.observeRecentPurchases().collectAsState(initial = emptyList())
@@ -30,7 +31,7 @@ internal fun ReferenceModuleScreen(
     var paymentMethod by remember { mutableStateOf("TUNAI") }
     var message by remember { mutableStateOf("") }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    Column(Modifier.fillMaxSize().padding(contentPadding).padding(16.dp)) {
         Text(route, style = MaterialTheme.typography.headlineSmall)
         if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
         when (route) {
