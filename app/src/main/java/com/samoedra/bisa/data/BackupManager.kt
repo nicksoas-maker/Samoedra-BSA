@@ -20,7 +20,7 @@ class BackupManager(private val context: Context, private val database: BisaData
     suspend fun exportTo(uri: Uri): Result<Long> = withContext(Dispatchers.IO) {
         runCatching {
             database.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").close()
-            val source = context.getDatabasePath("samoedra_bisa.db")
+            val source = context.getDatabasePath("samoedra_bisa_phase7.db")
             require(source.exists()) { "Database belum tersedia." }
             context.contentResolver.openOutputStream(uri, "w").use { output ->
                 requireNotNull(output) { "File tujuan tidak dapat dibuka." }
@@ -47,7 +47,7 @@ class BackupManager(private val context: Context, private val database: BisaData
                 cursor.use {
                     require(it.moveToFirst() && it.getString(0) == "ok") { "Database backup rusak atau tidak konsisten." }
                 }
-                val tables = checkDb.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='products'", null)
+                val tables = checkDb.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='sale_refunds'", null)
                 tables.use { require(it.moveToFirst() && it.getInt(0) == 1) { "Backup bukan database Samoedra BiSA yang dikenali." } }
             } finally {
                 checkDb.close()
@@ -82,7 +82,7 @@ class BackupManager(private val context: Context, private val database: BisaData
                 tables.use { require(it.moveToFirst() && it.getInt(0) == 1) { "Backup bukan database Samoedra BiSA yang dikenali." } }
             } finally { checkDb.close() }
 
-            val target = context.getDatabasePath("samoedra_bisa.db")
+            val target = context.getDatabasePath("samoedra_bisa_phase7.db")
             target.parentFile?.mkdirs()
             val safety = File(target.parentFile, "samoedra_bisa_before_restore_${System.currentTimeMillis()}.db")
             if (target.exists()) target.copyTo(safety, overwrite = false)

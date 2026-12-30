@@ -52,7 +52,7 @@ abstract class OperationsDao {
             val product = getProduct(line.productId) ?: error("Produk pembelian tidak ditemukan.")
             line to product
         }
-        val total = lines.fold(0L) { sum, line -> Math.addExact(sum, (line.quantity * line.unitCost).toLong()) }
+        val total = lines.fold(0L) { sum, line -> BusinessRules.checkedAdd(sum, (line.quantity * line.unitCost).toLong()) }
         require(paidAmount in 0L..total) { "Jumlah dibayar tidak valid." }
         val remaining = total - paidAmount
         if (remaining > 0L) require(supplierId != null) { "Supplier wajib dipilih jika pembelian belum lunas." }
@@ -76,7 +76,7 @@ abstract class OperationsDao {
         }
         insertAuditLog(AuditLog(entityType = "PURCHASE", entityId = id, action = "RECEIVE",
             reason = note, payload = "Penerimaan pembelian; total=$total; dibayar=$paidAmount; sisa=$remaining"))
-        id
+        return id
     }
 
     @Query("SELECT * FROM debts WHERE remainingAmount > 0 ORDER BY createdAt")
@@ -91,6 +91,13 @@ abstract class OperationsDao {
     @Query("UPDATE debts SET remainingAmount = remainingAmount - :amount WHERE id = :id AND remainingAmount >= :amount")
     abstract suspend fun reduceDebt(id: Long, amount: Long): Int
 
+    @Query("""
+        UPDATE sales SET paid = paid + :amount,
+        status = CASE WHEN paid + :amount >= total THEN 'LUNAS' ELSE 'KREDIT' END
+        WHERE id = :saleId AND status != 'DIBATALKAN' AND paid + :amount <= total
+    """)
+    abstract suspend fun addSalePayment(saleId: Long, amount: Long): Int
+
     @Transaction
     open suspend fun recordDebtPayment(debtId: Long, amount: Long, method: String): Long {
         require(amount > 0) { "Nominal pembayaran harus lebih dari nol." }
@@ -99,14 +106,19 @@ abstract class OperationsDao {
         require(debt.partyType == "CUSTOMER" || debt.partyType == "SUPPLIER") { "Jenis pihak utang/piutang tidak dikenal." }
         require(debt.remainingAmount >= amount) { "Pembayaran melebihi sisa tagihan." }
         check(reduceDebt(debtId, amount) == 1) { "Saldo tagihan berubah. Coba ulangi." }
+        if (debt.partyType == "CUSTOMER" && debt.referenceType == "SALE") {
+            check(addSalePayment(debt.referenceId, amount) == 1) { "Status penjualan tidak dapat diperbarui; pembayaran dibatalkan." }
+        }
         val paymentId = insertDebtPayment(DebtPayment(debtId = debtId, amount = amount, method = method))
-        val direction = if (debt.partyType == "CUSTOMER") "MASUK" else "KELUAR"
-        insertCashMovement(CashMovement(direction = direction, amount = amount,
-            source = if (debt.partyType == "CUSTOMER") "CICILAN_PIUTANG" else "CICILAN_UTANG",
-            referenceId = debtId, method = method))
+        if (method.equals("TUNAI", ignoreCase = true)) {
+            val direction = if (debt.partyType == "CUSTOMER") "MASUK" else "KELUAR"
+            insertCashMovement(CashMovement(direction = direction, amount = amount,
+                source = if (debt.partyType == "CUSTOMER") "CICILAN_PIUTANG" else "CICILAN_UTANG",
+                referenceId = debtId, method = method))
+        }
         insertAuditLog(AuditLog(entityType = "DEBT", entityId = debtId, action = "PAYMENT",
             reason = null, payload = "Pembayaran=$amount; pihak=" + debt.partyType + "; metode=$method"))
-        paymentId
+        return paymentId
     }
 
     @Query("""

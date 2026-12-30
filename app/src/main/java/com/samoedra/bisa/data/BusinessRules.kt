@@ -21,6 +21,12 @@ object BusinessRules {
         return total - paid
     }
 
+    fun checkedAdd(total: Long, amount: Long): Long {
+        require(total >= 0L && amount >= 0L) { "Nominal tidak valid." }
+        if (total > Long.MAX_VALUE - amount) throw ArithmeticException("Nominal melebihi batas Long.")
+        return total + amount
+    }
+
     fun change(total: Long, cashReceived: Long): Long {
         require(total >= 0L && cashReceived >= 0L) { "Nominal tunai tidak valid." }
         return maxOf(0L, cashReceived - total)
@@ -36,7 +42,7 @@ fun cancellationAmounts(salePayments: List<Long>, debtPayments: List<Long>, open
         "Nominal pembatalan tidak valid."
     }
     return CancellationAmounts(
-        refundDue = (salePayments + debtPayments).fold(0L) { total, amount -> Math.addExact(total, amount) },
+        refundDue = (salePayments + debtPayments).fold(0L) { total, amount -> BusinessRules.checkedAdd(total, amount) },
         receivableCancelled = openReceivables.fold(0L) { total, amount -> Math.addExact(total, amount) }
     )
 }

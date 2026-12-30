@@ -55,6 +55,12 @@ abstract class TransactionDao {
     @Query("UPDATE debts SET remainingAmount = 0 WHERE id = :debtId")
     abstract suspend fun closeDebt(debtId: Long): Int
 
+    @Query("SELECT * FROM sale_refunds WHERE id = :refundId LIMIT 1")
+    abstract suspend fun refund(refundId: Long): SaleRefund?
+
+    @Query("UPDATE sale_refunds SET status = 'DIKEMBALIKAN' WHERE id = :refundId AND status = 'PERLU_DIKEMBALIKAN'")
+    abstract suspend fun markRefundPaid(refundId: Long): Int
+
     @Query("UPDATE products SET stock = stock - :quantity, updatedAt = :now WHERE id = :productId AND stock >= :quantity")
     abstract suspend fun decreaseStock(productId: Long, quantity: Double, now: Long): Int
 
@@ -125,7 +131,7 @@ abstract class TransactionDao {
         val receivable = total - actualPaid
         if (receivable > 0) insertDebt(Debt(partyType = "CUSTOMER", partyId = requireNotNull(customerId),
             referenceType = "SALE", referenceId = saleId, originalAmount = receivable, remainingAmount = receivable))
-        SaleResult(saleId, total, if (method == "TUNAI") maxOf(0, paid - total) else 0, receivable)
+        return SaleResult(saleId, total, if (method.equals("TUNAI", ignoreCase = true)) maxOf(0, paid - total) else 0, receivable)
     }
 
     @Transaction
@@ -144,7 +150,7 @@ abstract class TransactionDao {
         val checkoutPayments = salePayments(saleId)
         val debts = saleDebts(saleId)
         val collectedDebtPayments = debts.flatMap { debtPayments(it.id) }
-        require((checkoutPayments + collectedDebtPayments).all { it.amount > 0 }) {
+        require(checkoutPayments.all { it.amount > 0 } && collectedDebtPayments.all { it.amount > 0 }) {
             "Data pembayaran penjualan tidak valid."
         }
         debts.forEach { debt ->
@@ -163,21 +169,24 @@ abstract class TransactionDao {
             insertRefund(SaleRefund(saleId = saleId, sourceType = "DEBT_PAYMENT",
                 sourceId = payment.id, amount = payment.amount, method = payment.method, createdAt = now))
         }
-        checkoutPayments.forEach { payment ->
-            insertCashMovement(CashMovement(direction = "KELUAR", amount = payment.amount,
-                source = "PENGEMBALIAN_PEMBATALAN_PENJUALAN", referenceId = saleId,
-                method = payment.method, createdAt = now))
-        }
-        collectedDebtPayments.forEach { payment ->
-            insertCashMovement(CashMovement(direction = "KELUAR", amount = payment.amount,
-                source = "PENGEMBALIAN_PEMBATALAN_PENJUALAN", referenceId = saleId,
-                method = payment.method, createdAt = now))
-        }
         debts.forEach { debt ->
             check(closeDebt(debt.id) == 1) { "Piutang gagal ditutup saat pembatalan." }
         }
         check(markCancelled(saleId, now, reason) == 1)
         insertAudit(AuditLog(entityType = "SALE", entityId = saleId, action = "CANCEL",
             reason = reason, payload = "Stok dikembalikan; piutang dibatalkan=${settlement.receivableCancelled}; kewajiban pengembalian dana=${settlement.refundDue}"))
+    }
+    @Transaction
+    open suspend fun completeRefund(refundId: Long) {
+        val item = refund(refundId) ?: error("Data refund tidak ditemukan.")
+        check(item.status == "PERLU_DIKEMBALIKAN") { "Refund sudah diselesaikan." }
+        check(markRefundPaid(refundId) == 1) { "Status refund gagal diperbarui." }
+        if (item.method.equals("TUNAI", ignoreCase = true)) {
+            insertCashMovement(CashMovement(direction = "KELUAR", amount = item.amount,
+                source = "PENGEMBALIAN_PEMBATALAN_PENJUALAN", referenceId = item.saleId,
+                method = item.method))
+        }
+        insertAudit(AuditLog(entityType = "SALE_REFUND", entityId = refundId, action = "REFUND_PAID",
+            reason = null, payload = "Pengembalian dana=" + item.amount + "; metode=" + item.method))
     }
 }

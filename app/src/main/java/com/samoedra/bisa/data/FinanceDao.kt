@@ -8,6 +8,7 @@ import androidx.room.Transaction
 @Dao
 abstract class FinanceDao {
     @Insert abstract suspend fun insertExpense(expense: Expense): Long
+    @Insert abstract suspend fun insertCashMovement(movement: CashMovement): Long
     @Query("SELECT * FROM expenses ORDER BY createdAt DESC LIMIT 30")
     abstract fun observeRecentExpenses(): kotlinx.coroutines.flow.Flow<List<Expense>>
     @Insert abstract suspend fun insertMovement(movement: StockMovement): Long
@@ -17,9 +18,15 @@ abstract class FinanceDao {
     abstract suspend fun product(id: Long): Product?
 
     @Transaction
-    open suspend fun recordExpense(title: String, category: String, amount: Long): Long {
+    open suspend fun recordExpense(title: String, category: String, amount: Long, method: String = "TUNAI"): Long {
         require(title.isNotBlank() && category.isNotBlank() && amount > 0)
-        return insertExpense(Expense(title = title.trim(), category = category.trim(), amount = amount))
+        require(method.isNotBlank()) { "Metode pembayaran wajib diisi." }
+        val expenseId = insertExpense(Expense(title = title.trim(), category = category.trim(), amount = amount))
+        if (method.equals("TUNAI", ignoreCase = true)) {
+            insertCashMovement(CashMovement(direction = "KELUAR", amount = amount,
+                source = "BIAYA_OPERASIONAL", referenceId = expenseId, method = method))
+        }
+        return expenseId
     }
 
     @Transaction
