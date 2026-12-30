@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -12,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.ImeAction
 import com.samoedra.bisa.data.*
 import kotlinx.coroutines.launch
 
@@ -50,9 +53,12 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
     var paidNow by remember { mutableStateOf("") }
     var invoiceDiscount by remember { mutableStateOf("0") }
     var paymentMethod by remember { mutableStateOf("TUNAI") }
+    var productQuery by remember { mutableStateOf("") }
+    var barcodeInput by remember { mutableStateOf("") }
     val cartSubtotal = cart.sumOf { (it.quantity * it.unitPrice).toLong() - it.discount }
     val discountValue = invoiceDiscount.toLongOrNull() ?: 0L
     val cartTotal = (cartSubtotal - discountValue).coerceAtLeast(0L)
+    val cashierProducts = products.filter { productQuery.isBlank() || productQuery.trim().let { q -> product.name.contains(q, true) || (product.barcode?.contains(q, true) == true) } }
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("Samoedra BiSA") }, actions = {
@@ -109,8 +115,11 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
                     item { Text("Data disimpan di database lokal perangkat.", style = MaterialTheme.typography.bodySmall) }
                 }
                 "Produk" -> {
-                    item { Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Tambah Produk") } }
-                    items(products, key = { it.id }) { p ->
+                    item {
+                        OutlinedTextField(productQuery, { productQuery = it }, label = { Text("Cari nama / barcode produk") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Tambah Produk") }
+                    }
+                    items(products.filter { productQuery.isBlank() || it.name.contains(productQuery, true) || (it.barcode?.contains(productQuery, true) == true) }, key = { it.id }) { p ->
                         ElevatedCard(Modifier.fillMaxWidth()) {
                             Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(Modifier.weight(1f)) {
@@ -123,8 +132,33 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
                     }
                 }
                 "Kasir" -> {
-                    item { Text("Pilih produk untuk menambahkan ke keranjang.", style = MaterialTheme.typography.bodySmall) }
-                    items(products, key = { "cash-${it.id}" }) { p ->
+                    item {
+                        OutlinedTextField(
+                            value = productQuery, onValueChange = { productQuery = it },
+                            label = { Text("Cari produk / barcode") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = barcodeInput, onValueChange = { barcodeInput = it },
+                            label = { Text("Scan / masukkan barcode") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                val match = products.firstOrNull { it.barcode?.trim() == barcodeInput.trim() }
+                                if (match != null && match.stock > 0) {
+                                    val index = cart.indexOfFirst { it.productId == match.id }
+                                    if (index >= 0) {
+                                        val old = cart[index]
+                                        if (old.quantity + 1 <= match.stock) cart[index] = old.copy(quantity = old.quantity + 1)
+                                    } else cart.add(CartLine(match.id, 1.0, match.sellPrice))
+                                    saleMessage = "${match.name} ditambahkan."
+                                } else saleMessage = "Barcode tidak ditemukan atau stok habis."
+                                barcodeInput = ""
+                            }),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("Pilih produk untuk menambahkan ke keranjang.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    items(cashierProducts, key = { "cash-${it.id}" }) { p ->
                         ElevatedCard(Modifier.fillMaxWidth()) {
                             Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(Modifier.weight(1f)) {
@@ -149,9 +183,19 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
                                 cart.forEachIndexed { index, line ->
                                     val productName = products.firstOrNull { it.id == line.productId }?.name ?: "Produk"
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("$productName × ${line.quantity}")
+                                        Column(Modifier.weight(1f)) {
+                                            Text("$productName × ${line.quantity}")
+                                            Text(rupiah((line.quantity * line.unitPrice).toLong()), style = MaterialTheme.typography.bodySmall)
+                                        }
                                         Row {
-                                            Text(rupiah((line.quantity * line.unitPrice).toLong()))
+                                            TextButton(onClick = {
+                                                val product = products.firstOrNull { it.id == line.productId }
+                                                if (line.quantity > 1.0) cart[index] = line.copy(quantity = line.quantity - 1.0)
+                                            }) { Text("−") }
+                                            TextButton(onClick = {
+                                                val product = products.firstOrNull { it.id == line.productId }
+                                                if (product != null && line.quantity + 1.0 <= product.stock) cart[index] = line.copy(quantity = line.quantity + 1.0)
+                                            }) { Text("+") }
                                             TextButton(onClick = { cart.removeAt(index) }) { Text("Hapus") }
                                         }
                                     }
