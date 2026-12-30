@@ -46,6 +46,9 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
     val cart = remember { mutableStateListOf<CartLine>() }
     var saleMessage by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var selectedCustomerId by remember { mutableStateOf<Long?>(null) }
+    var paidNow by remember { mutableStateOf("") }
+    var paymentMethod by remember { mutableStateOf("TUNAI") }
     val cartTotal = cart.sumOf { (it.quantity * it.unitPrice).toLong() - it.discount }
 
     Scaffold(
@@ -152,31 +155,53 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
                                 }
                                 Divider()
                                 Text("TOTAL ${rupiah(cartTotal)}", style = MaterialTheme.typography.titleLarge)
+                                Text("Pelanggan", style = MaterialTheme.typography.labelLarge)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FilterChip(selected = selectedCustomerId == null, onClick = { selectedCustomerId = null }, label = { Text("Umum") })
+                                    customers.forEach { customer ->
+                                        FilterChip(selected = selectedCustomerId == customer.id, onClick = { selectedCustomerId = customer.id }, label = { Text(customer.name) })
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = paidNow,
+                                    onValueChange = { paidNow = it.filter(Char::isDigit) },
+                                    label = { Text("Dibayar sekarang (Rp)") },
+                                    supportingText = { Text("Isi 0 untuk kredit penuh. Sisa otomatis menjadi piutang pelanggan.") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(selected = paymentMethod == "TUNAI", onClick = { paymentMethod = "TUNAI" }, label = { Text("Tunai") })
+                                    FilterChip(selected = paymentMethod == "TRANSFER", onClick = { paymentMethod = "TRANSFER" }, label = { Text("Transfer") })
+                                }
                                 Button(
                                     modifier = Modifier.fillMaxWidth(),
-                                    enabled = cart.isNotEmpty() && !busy && cartTotal > 0,
+                                    enabled = cart.isNotEmpty() && !busy && cartTotal > 0 && (paidNow.toLongOrNull() ?: 0L) <= cartTotal &&
+                                        ((paidNow.toLongOrNull() ?: 0L) >= cartTotal || selectedCustomerId != null),
                                     onClick = {
                                         busy = true
                                         scope.launch {
                                             try {
                                                 val result = transactions.checkout(
                                                     code = "BISA-${System.currentTimeMillis()}",
-                                                    customerId = null,
+                                                    customerId = selectedCustomerId,
                                                     lines = cart.toList(),
                                                     discount = 0L,
-                                                    paid = cartTotal,
-                                                    method = "TUNAI"
+                                                    paid = paidNow.toLongOrNull() ?: cartTotal,
+                                                    method = paymentMethod
                                                 )
-                                                saleMessage = "Transaksi #${result.saleId} berhasil. Total ${rupiah(result.total)}."
+                                                saleMessage = "Transaksi #${result.saleId} tersimpan. Total ${rupiah(result.total)} • Dibayar ${rupiah((paidNow.toLongOrNull() ?: cartTotal).coerceAtMost(result.total))} • Sisa piutang ${rupiah(result.receivable)}."
                                                 cart.clear()
+                                                paidNow = ""
+                                                selectedCustomerId = null
                                             } catch (e: Exception) {
                                                 saleMessage = e.message ?: "Transaksi gagal."
                                             } finally { busy = false }
                                         }
                                     }
-                                ) { Text(if (busy) "Memproses..." else "Selesaikan Penjualan Tunai") }
+                                ) { Text(if (busy) "Memproses..." else "Simpan Penjualan") }
                                 if (saleMessage.isNotBlank()) Text(saleMessage, color = MaterialTheme.colorScheme.primary)
-                                Text("Mode ini mencatat penjualan tunai lunas. Penjualan kredit dan pembayaran sebagian belum tersedia di layar.", style = MaterialTheme.typography.bodySmall)
+                                Text("Penjualan kredit dan pembayaran sebagian memerlukan pelanggan. Pembayaran lanjutan dicatat melalui menu Utang-Piutang.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
