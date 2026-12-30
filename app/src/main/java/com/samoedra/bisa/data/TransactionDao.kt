@@ -40,6 +40,9 @@ abstract class TransactionDao {
     @Insert
     abstract suspend fun insertRefund(refund: SaleRefund): Long
 
+    @Insert
+    abstract suspend fun insertCashMovement(movement: CashMovement): Long
+
     @Query("SELECT * FROM payments WHERE saleId = :saleId ORDER BY id")
     abstract suspend fun salePayments(saleId: Long): List<Payment>
 
@@ -112,7 +115,13 @@ abstract class TransactionDao {
             insertMovement(StockMovement(productId = p.id, movementType = "PENJUALAN",
                 quantityDelta = -quantity, referenceType = "SALE", referenceId = saleId, reason = null))
         }
-        if (actualPaid > 0) insertPayment(Payment(saleId = saleId, amount = actualPaid, method = method, paidAt = now))
+        if (actualPaid > 0) {
+            insertPayment(Payment(saleId = saleId, amount = actualPaid, method = method, paidAt = now))
+            if (method.equals("TUNAI", ignoreCase = true)) {
+                insertCashMovement(CashMovement(direction = "MASUK", amount = actualPaid,
+                    source = "PENJUALAN", referenceId = saleId, method = method, createdAt = now))
+            }
+        }
         val receivable = total - actualPaid
         if (receivable > 0) insertDebt(Debt(partyType = "CUSTOMER", partyId = requireNotNull(customerId),
             referenceType = "SALE", referenceId = saleId, originalAmount = receivable, remainingAmount = receivable))
@@ -153,6 +162,13 @@ abstract class TransactionDao {
         collectedDebtPayments.forEach { payment ->
             insertRefund(SaleRefund(saleId = saleId, sourceType = "DEBT_PAYMENT",
                 sourceId = payment.id, amount = payment.amount, method = payment.method, createdAt = now))
+        }
+        val cashRefund = checkoutPayments.filter { it.method.equals("TUNAI", true) }.sumOf { it.amount } +
+            collectedDebtPayments.filter { it.method.equals("TUNAI", true) }.sumOf { it.amount }
+        if (cashRefund > 0L) {
+            insertCashMovement(CashMovement(direction = "KELUAR", amount = cashRefund,
+                source = "PENGEMBALIAN_PEMBATALAN_PENJUALAN", referenceId = saleId,
+                method = "TUNAI", createdAt = now))
         }
         debts.forEach { debt ->
             check(closeDebt(debt.id) == 1) { "Piutang gagal ditutup saat pembatalan." }
