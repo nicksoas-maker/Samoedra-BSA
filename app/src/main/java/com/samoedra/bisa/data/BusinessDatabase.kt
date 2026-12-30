@@ -62,7 +62,7 @@ interface ProductDao {
     @Insert
     suspend fun logMovement(movement: StockMovement)
 }
-@Database(entities = [Product::class, Category::class, Customer::class, Supplier::class, Sale::class, SaleItem::class, Payment::class, Purchase::class, PurchaseItem::class, StockMovement::class, Expense::class, Debt::class, DebtPayment::class, CashSession::class, Setting::class, AuditLog::class], version = 1, exportSchema = true)
+@Database(entities = [Product::class, Category::class, Customer::class, Supplier::class, Sale::class, SaleItem::class, Payment::class, Purchase::class, PurchaseItem::class, StockMovement::class, Expense::class, Debt::class, DebtPayment::class, CashSession::class, Setting::class, AuditLog::class], version = 1, exportSchema = false)
 abstract class BusinessDatabase : RoomDatabase() {
     abstract fun products(): ProductDao
     companion object {
