@@ -99,19 +99,7 @@ internal fun ReferenceModuleScreen(
                 }
             }
             "Laporan" -> {
-                val today = remember {
-                    val cal = java.util.Calendar.getInstance()
-                    cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0)
-                    cal.set(java.util.Calendar.SECOND, 0); cal.set(java.util.Calendar.MILLISECOND, 0)
-                    cal.timeInMillis
-                }
-                val tomorrow = remember(today) { today + 24L * 60 * 60 * 1000 }
-                var summary by remember { mutableStateOf<SalesSummary?>(null) }
-                var expense by remember { mutableStateOf(0L) }
-                LaunchedEffect(today) {
-                    // Report totals are read from the same local Room database.
-                }
-                SummaryMetric("Jumlah transaksi tersimpan", sales.size.toString())
+                SummaryMetric("Transaksi terbaru (maks. 100)", sales.size.toString())
                 SummaryMetric("Penjualan terbaru", rupiah(sales.filter { it.status != "DIBATALKAN" }.sumOf { it.total }))
                 SummaryMetric("Pembelian terbaru", rupiah(purchases.sumOf { it.total }))
                 SummaryMetric("Tagihan terbuka", rupiah(debts.sumOf { it.remainingAmount }))
@@ -169,3 +157,5 @@ private fun EmptyReferenceState(message: String) {
 
 private fun dateText(timestamp: Long): String =
     SimpleDateFormat("dd MMM yyyy, HH:mm", Locale("id", "ID")).format(Date(timestamp))
+
+private fun rupiah(value: Long): String = "Rp " + "%,d".format(value)
