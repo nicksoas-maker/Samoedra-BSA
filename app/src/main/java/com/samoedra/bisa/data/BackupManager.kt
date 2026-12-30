@@ -47,8 +47,7 @@ class BackupManager(private val context: Context, private val database: BisaData
                 cursor.use {
                     require(it.moveToFirst() && it.getString(0) == "ok") { "Database backup rusak atau tidak konsisten." }
                 }
-                val tables = checkDb.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='sale_refunds'", null)
-                tables.use { require(it.moveToFirst() && it.getInt(0) == 1) { "Backup bukan database Samoedra BiSA yang dikenali." } }
+                requireSamoedraSchema(checkDb)
             } finally {
                 checkDb.close()
             }
@@ -78,8 +77,7 @@ class BackupManager(private val context: Context, private val database: BisaData
                 cursor.use {
                     require(it.moveToFirst() && it.getString(0) == "ok") { "Backup gagal pemeriksaan integritas SQLite." }
                 }
-                val tables = checkDb.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='products'", null)
-                tables.use { require(it.moveToFirst() && it.getInt(0) == 1) { "Backup bukan database Samoedra BiSA yang dikenali." } }
+                requireSamoedraSchema(checkDb)
             } finally { checkDb.close() }
 
             val target = context.getDatabasePath("samoedra_bisa_phase7.db")
@@ -93,6 +91,30 @@ class BackupManager(private val context: Context, private val database: BisaData
             incoming.copyTo(target, overwrite = true)
             incoming.delete()
             "Pemulihan selesai. Salinan database sebelumnya: ${safety.name}"
+        }
+    }
+
+    /**
+     * A products-only SQLite file may be an old or unrelated database. A valid
+     * BiSA backup must contain every table in the current Room schema.
+     */
+    private fun requireSamoedraSchema(db: SQLiteDatabase) {
+        val requiredTables = setOf(
+            "categories", "products", "product_units", "customers", "suppliers",
+            "sales", "sale_items", "payments", "purchases", "purchase_items",
+            "stock_movements", "expenses", "debts", "debt_payments",
+            "sale_refunds", "cash_movements", "cash_sessions", "settings", "audit_logs"
+        )
+        val actualTables = mutableSetOf<String>()
+        db.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) actualTables += cursor.getString(0)
+        }
+        val missing = requiredTables - actualTables
+        require(missing.isEmpty()) {
+            "Backup bukan database Samoedra BiSA yang lengkap. Tabel tidak ditemukan: ${missing.sorted().joinToString()}"
         }
     }
 }
