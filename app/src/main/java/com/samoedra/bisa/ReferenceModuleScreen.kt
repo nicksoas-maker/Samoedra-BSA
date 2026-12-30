@@ -21,6 +21,8 @@ internal fun ReferenceModuleScreen(
     operations: OperationsDao,
     contentPadding: PaddingValues
 ) {
+    val products by dao.observeProducts().collectAsState(initial = emptyList())
+    val suppliers by dao.observeSuppliers().collectAsState(initial = emptyList())
     val sales by dao.observeRecentSales().collectAsState(initial = emptyList())
     val purchases by dao.observeRecentPurchases().collectAsState(initial = emptyList())
     val debts by dao.observeOpenDebtDetails().collectAsState(initial = emptyList())
@@ -30,6 +32,13 @@ internal fun ReferenceModuleScreen(
     var paymentAmount by remember { mutableStateOf("") }
     var paymentMethod by remember { mutableStateOf("TUNAI") }
     var message by remember { mutableStateOf("") }
+    var selectedProduct by remember { mutableStateOf<Long?>(null) }
+    var selectedSupplier by remember { mutableStateOf<Long?>(null) }
+    var purchaseQty by remember { mutableStateOf("1") }
+    var purchaseCost by remember { mutableStateOf("") }
+    var purchasePaid by remember { mutableStateOf("") }
+    var purchaseNote by remember { mutableStateOf("") }
+    var purchaseBusy by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().padding(contentPadding).padding(16.dp)) {
         Text(route, style = MaterialTheme.typography.headlineSmall)
@@ -51,6 +60,55 @@ internal fun ReferenceModuleScreen(
                 }
             }
             "Pembelian" -> {
+                Text("Penerimaan pembelian / restok", style = MaterialTheme.typography.titleMedium)
+                Text("Pilih supplier dan satu produk. Stok diperbarui setelah transaksi tersimpan.", style = MaterialTheme.typography.bodySmall)
+                Text("Supplier", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    suppliers.forEach { supplier ->
+                        FilterChip(selected = selectedSupplier == supplier.id, onClick = { selectedSupplier = supplier.id }, label = { Text(supplier.name) })
+                    }
+                }
+                Text("Produk", style = MaterialTheme.typography.labelLarge)
+                LazyColumn(modifier = Modifier.heightIn(max = 180.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(products, key = { "purchase-product-${it.id}" }) { product ->
+                        FilterChip(
+                            selected = selectedProduct == product.id,
+                            onClick = { selectedProduct = product.id; purchaseCost = product.costPrice.toString() },
+                            label = { Text("${product.name} • stok ${product.stock}") }
+                        )
+                    }
+                }
+                OutlinedTextField(purchaseQty, { purchaseQty = it }, label = { Text("Jumlah masuk") }, singleLine = true)
+                OutlinedTextField(purchaseCost, { purchaseCost = it.filter(Char::isDigit) }, label = { Text("Harga modal per satuan (Rp)") }, singleLine = true)
+                OutlinedTextField(purchasePaid, { purchasePaid = it.filter(Char::isDigit) }, label = { Text("Dibayar sekarang (Rp)") }, singleLine = true)
+                OutlinedTextField(purchaseNote, { purchaseNote = it }, label = { Text("Catatan (opsional)") }, singleLine = true)
+                val qtyValue = purchaseQty.toDoubleOrNull() ?: 0.0
+                val costValue = purchaseCost.toLongOrNull() ?: 0L
+                val totalValue = (qtyValue * costValue).toLong()
+                Text("Total pembelian: ${rupiah(totalValue)}", style = MaterialTheme.typography.titleMedium)
+                Button(
+                    enabled = !purchaseBusy && selectedProduct != null && qtyValue > 0 && qtyValue.isFinite() && costValue > 0 && (purchasePaid.toLongOrNull() ?: 0L) in 0L..totalValue && ((purchasePaid.toLongOrNull() ?: 0L) == totalValue || selectedSupplier != null),
+                    onClick = {
+                        purchaseBusy = true
+                        scope.launch {
+                            try {
+                                val paid = purchasePaid.toLongOrNull() ?: 0L
+                                val id = operations.receivePurchase(
+                                    supplierId = selectedSupplier,
+                                    lines = listOf(PurchaseLine(requireNotNull(selectedProduct), qtyValue, costValue)),
+                                    paidAmount = paid,
+                                    method = "TUNAI",
+                                    note = purchaseNote.ifBlank { null }
+                                )
+                                message = "Pembelian #$id tersimpan. Stok berhasil ditambahkan."
+                                selectedProduct = null
+                                purchaseQty = "1"; purchaseCost = ""; purchasePaid = ""; purchaseNote = ""
+                            } catch (e: Exception) {
+                                message = e.message ?: "Pembelian gagal disimpan."
+                            } finally { purchaseBusy = false }
+                        }
+                    }
+                ) { Text(if (purchaseBusy) "Menyimpan..." else "Simpan Pembelian & Tambah Stok") }
                 if (purchases.isEmpty()) EmptyReferenceState("Belum ada riwayat pembelian.")
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(purchases, key = { it.id }) { purchase ->
@@ -63,7 +121,6 @@ internal fun ReferenceModuleScreen(
                         }
                     }
                 }
-                Text("Penerimaan barang dan pencatatan stok sudah tersedia di lapisan transaksi; formulir pembelian akan menjadi layar berikutnya.", style = MaterialTheme.typography.bodySmall)
             }
             "Utang-Piutang" -> {
                 if (debts.isEmpty()) EmptyReferenceState("Tidak ada tagihan yang masih terbuka.")
