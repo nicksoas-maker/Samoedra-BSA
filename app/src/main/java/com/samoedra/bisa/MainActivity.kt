@@ -70,7 +70,7 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
         }
     ) { padding ->
         if (selected in listOf("Pembelian", "Utang-Piutang", "Riwayat Penjualan", "Arus Kas", "Laporan")) {
-            ReferenceModuleScreen(selected, reference, operations)
+            ReferenceModuleScreen(selected, reference, operations, padding)
         } else LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Text(when(selected) {
                 "Produk" -> "Produk"; "Pelanggan" -> "Data Pelanggan"; "Supplier" -> "Data Supplier"
