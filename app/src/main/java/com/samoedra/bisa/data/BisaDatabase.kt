@@ -24,6 +24,7 @@ abstract class BisaDatabase : RoomDatabase() {
     abstract fun reportDao(): ReportDao
     abstract fun operationsDao(): OperationsDao
     abstract fun partyDao(): PartyDao
+    abstract fun referenceDao(): ReferenceDao
     companion object {
         @Volatile private var INSTANCE: BisaDatabase? = null
         fun get(context: Context): BisaDatabase = INSTANCE ?: synchronized(this) {
