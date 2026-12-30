@@ -6,77 +6,263 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.samoedra.bisa.data.BusinessDatabase
-import com.samoedra.bisa.data.Product
+import com.samoedra.bisa.data.*
 import kotlinx.coroutines.launch
-import java.text.NumberFormat
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val db = BusinessDatabase.get(this)
-        setContent { MaterialTheme { BisaHome(db) } }
+        val db = BisaDatabase.get(this)
+        setContent { MaterialTheme { BisaHome(ProductRepository(db.productDao()), db.partyDao(), db.transactionDao(), db.financeDao()) } }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BisaHome(db: BusinessDatabase) {
-    val products by db.products().observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
-    val count by db.products().observeCount().collectAsStateWithLifecycle(initialValue = 0)
+private fun BisaHome(repository: ProductRepository, parties: PartyDao, transactions: TransactionDao, finance: FinanceDao) {
     val scope = rememberCoroutineScope()
+    val products by repository.products.collectAsState(initial = emptyList())
+    val customers by parties.observeCustomers().collectAsState(initial = emptyList())
+    val suppliers by parties.observeSuppliers().collectAsState(initial = emptyList())
+    val expenses by finance.observeRecentExpenses().collectAsState(initial = emptyList())
     var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var cost by remember { mutableStateOf("") }
     var price by remember { mutableStateOf("") }
-    val rupiah = remember { NumberFormat.getCurrencyInstance(Locale("in", "ID")) }
-    Scaffold { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Text("SAMOEDRA BiSA", style = MaterialTheme.typography.headlineMedium)
-                Text("Satu aplikasi. Seluruh bisnis terkendali.", style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(8.dp))
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("DASHBOARD", style = MaterialTheme.typography.titleMedium)
-                        Text("$count produk aktif", style = MaterialTheme.typography.headlineSmall)
-                        Text("Mode offline • Data tersimpan di perangkat")
-                    }
+    var stock by remember { mutableStateOf("0") }
+    var showAdd by remember { mutableStateOf(false) }
+    var showPartyAdd by remember { mutableStateOf(false) }
+    var showExpenseAdd by remember { mutableStateOf(false) }
+    var expenseTitle by remember { mutableStateOf("") }
+    var expenseCategory by remember { mutableStateOf("Operasional") }
+    var expenseAmount by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf("Beranda") }
+    val cart = remember { mutableStateListOf<CartLine>() }
+    var saleMessage by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val cartTotal = cart.sumOf { (it.quantity * it.unitPrice).toLong() - it.discount }
+
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("Samoedra BiSA") }, actions = {
+            if (selected == "Produk") IconButton(onClick = { showAdd = true }) { Icon(Icons.Default.Add, "Tambah produk") }
+            if (selected == "Pelanggan" || selected == "Supplier") IconButton(onClick = { showPartyAdd = true }) { Icon(Icons.Default.PersonAdd, "Tambah data") }
+        }) },
+        bottomBar = {
+            NavigationBar {
+                listOf("Beranda", "Produk", "Kasir", "Pelanggan", "Supplier").forEach { item ->
+                    NavigationBarItem(selected == item, onClick = { selected = item },
+                        icon = { Icon(when(item) {
+                            "Produk" -> Icons.Default.Inventory2
+                            "Kasir" -> Icons.Default.PointOfSale
+                            "Pelanggan" -> Icons.Default.People
+                            "Supplier" -> Icons.Default.LocalShipping
+                            else -> Icons.Default.Home
+                        }, item) }, label = { Text(item) })
                 }
             }
-            item {
-                Text("Tambah Produk", style = MaterialTheme.typography.titleLarge)
-                OutlinedTextField(name, { name = it }, label = { Text("Nama produk") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(price, { price = it.filter(Char::isDigit) }, label = { Text("Harga jual (Rp)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                Button(
-                    onClick = {
-                        val parsed = price.toLongOrNull() ?: 0L
-                        if (name.isNotBlank()) scope.launch {
-                            db.products().insert(Product(name = name.trim(), sellPrice = parsed))
-                            name = ""; price = ""
+        }
+    ) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { Text(when(selected) {
+                "Produk" -> "Produk"; "Pelanggan" -> "Data Pelanggan"; "Supplier" -> "Data Supplier"
+                "Lainnya" -> "Modul lainnya"; else -> "Ringkasan Usaha"
+            }, style = MaterialTheme.typography.headlineSmall) }
+            when (selected) {
+                "Beranda" -> {
+                    item { SummaryCard("Produk tersimpan", products.size.toString()) }
+                    item { SummaryCard("Pelanggan", customers.size.toString()) }
+                    item { SummaryCard("Supplier", suppliers.size.toString()) }
+                    item {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { showExpenseAdd = true }, modifier = Modifier.weight(1f)) { Text("Catat Biaya") }
+                            OutlinedButton(onClick = { selected = "Kasir" }, modifier = Modifier.weight(1f)) { Text("Buka Kasir") }
                         }
-                    },
-                    enabled = name.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Simpan Produk") }
-            }
-            item { Text("Daftar Produk", style = MaterialTheme.typography.titleLarge) }
-            if (products.isEmpty()) item { Text("Belum ada produk. Tambahkan produk pertama di atas.") }
-            items(products, key = { it.id }) { p ->
-                ElevatedCard(Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(Modifier.weight(1f)) {
-                            Text(p.name, style = MaterialTheme.typography.titleMedium)
-                            Text("Stok: ${p.stock} ${p.unit}")
+                    }
+                    item { Text("Biaya terbaru", style = MaterialTheme.typography.titleMedium) }
+                    items(expenses, key = { "expense-${it.id}" }) { e ->
+                        ElevatedCard(Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(e.title, style = MaterialTheme.typography.titleSmall)
+                                    Text(e.category, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text(rupiah(e.amount))
+                            }
                         }
-                        Text(rupiah.format(p.sellPrice))
+                    }
+                    if (expenses.isEmpty()) item { Text("Belum ada biaya yang dicatat.", style = MaterialTheme.typography.bodySmall) }
+                    item { Text("Data disimpan di database lokal perangkat.", style = MaterialTheme.typography.bodySmall) }
+                }
+                "Produk" -> {
+                    item { Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Tambah Produk") } }
+                    items(products, key = { it.id }) { p ->
+                        ElevatedCard(Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(p.name, style = MaterialTheme.typography.titleMedium)
+                                    Text("Stok ${p.stock} • Modal ${rupiah(p.costPrice)}", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text(rupiah(p.sellPrice), style = MaterialTheme.typography.titleSmall)
+                            }
+                        }
                     }
                 }
+                "Kasir" -> {
+                    item { Text("Pilih produk untuk menambahkan ke keranjang.", style = MaterialTheme.typography.bodySmall) }
+                    items(products, key = { "cash-${it.id}" }) { p ->
+                        ElevatedCard(Modifier.fillMaxWidth()) {
+                            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(p.name, style = MaterialTheme.typography.titleSmall)
+                                    Text("Stok ${p.stock} • ${rupiah(p.sellPrice)}", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Button(enabled = p.stock > 0 && !busy, onClick = {
+                                    val index = cart.indexOfFirst { it.productId == p.id }
+                                    if (index >= 0) {
+                                        val old = cart[index]
+                                        if (old.quantity + 1 <= p.stock) cart[index] = old.copy(quantity = old.quantity + 1)
+                                    } else cart.add(CartLine(p.id, 1.0, p.sellPrice))
+                                }) { Text("Tambah") }
+                            }
+                        }
+                    }
+                    item {
+                        ElevatedCard(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Keranjang (${cart.size} baris)", style = MaterialTheme.typography.titleMedium)
+                                if (cart.isEmpty()) Text("Belum ada barang.")
+                                cart.forEachIndexed { index, line ->
+                                    val productName = products.firstOrNull { it.id == line.productId }?.name ?: "Produk"
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("$productName × ${line.quantity}")
+                                        Row {
+                                            Text(rupiah((line.quantity * line.unitPrice).toLong()))
+                                            TextButton(onClick = { cart.removeAt(index) }) { Text("Hapus") }
+                                        }
+                                    }
+                                }
+                                Divider()
+                                Text("TOTAL ${rupiah(cartTotal)}", style = MaterialTheme.typography.titleLarge)
+                                Button(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = cart.isNotEmpty() && !busy && cartTotal > 0,
+                                    onClick = {
+                                        busy = true
+                                        scope.launch {
+                                            try {
+                                                val result = transactions.checkout(
+                                                    code = "BISA-${System.currentTimeMillis()}",
+                                                    customerId = null,
+                                                    lines = cart.toList(),
+                                                    discount = 0L,
+                                                    paid = cartTotal,
+                                                    method = "TUNAI"
+                                                )
+                                                saleMessage = "Transaksi #${result.saleId} berhasil. Total ${rupiah(result.total)}."
+                                                cart.clear()
+                                            } catch (e: Exception) {
+                                                saleMessage = e.message ?: "Transaksi gagal."
+                                            } finally { busy = false }
+                                        }
+                                    }
+                                ) { Text(if (busy) "Memproses..." else "Selesaikan Penjualan Tunai") }
+                                if (saleMessage.isNotBlank()) Text(saleMessage, color = MaterialTheme.colorScheme.primary)
+                                Text("Mode ini mencatat penjualan tunai lunas. Penjualan kredit dan pembayaran sebagian belum tersedia di layar.", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+                "Pelanggan" -> {
+                    item { Button(onClick = { showPartyAdd = true }, modifier = Modifier.fillMaxWidth()) { Text("Tambah Pelanggan") } }
+                    items(customers, key = { it.id }) { c -> PartyCard(c.name, c.phone ?: "-", c.address ?: "") }
+                    if (customers.isEmpty()) item { Text("Belum ada data pelanggan.") }
+                }
+                "Supplier" -> {
+                    item { Button(onClick = { showPartyAdd = true }, modifier = Modifier.fillMaxWidth()) { Text("Tambah Supplier") } }
+                    items(suppliers, key = { it.id }) { s -> PartyCard(s.name, s.phone ?: "-", s.address ?: "") }
+                    if (suppliers.isEmpty()) item { Text("Belum ada data supplier.") }
+                }
+                else -> {
+                    item { Text("Modul pembelian, stok, utang-piutang, keuangan, laporan, backup dan printer masih dalam pengembangan.") }
+                }
             }
-            item { Text("Tahap awal: master produk dan database lokal. Modul transaksi, stok, utang-piutang, laporan, backup, dan printer akan ditambahkan bertahap setelah fondasi ini lolos build dan pengujian.", style = MaterialTheme.typography.bodySmall) }
         }
     }
+
+    if (showAdd) {
+        AlertDialog(onDismissRequest = { showAdd = false }, title = { Text("Tambah Produk") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Nama produk") }, singleLine = true)
+                OutlinedTextField(cost, { cost = it }, label = { Text("Harga modal (Rp)") }, singleLine = true)
+                OutlinedTextField(price, { price = it }, label = { Text("Harga jual (Rp)") }, singleLine = true)
+                OutlinedTextField(stock, { stock = it }, label = { Text("Stok awal") }, singleLine = true)
+            } },
+            confirmButton = { TextButton(onClick = {
+                val c = cost.toLongOrNull(); val s = price.toLongOrNull(); val q = stock.toDoubleOrNull()
+                if (name.isNotBlank() && c != null && s != null && q != null && c >= 0 && s >= 0 && q >= 0) {
+                    scope.launch { repository.add(Product(name = name.trim(), costPrice = c, sellPrice = s, stock = q)); showAdd = false; name = ""; cost = ""; price = ""; stock = "0" }
+                }
+            }) { Text("Simpan") } },
+            dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Batal") } }
+        )
+    }
+
+    if (showExpenseAdd) {
+        AlertDialog(onDismissRequest = { showExpenseAdd = false }, title = { Text("Catat Biaya") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(expenseTitle, { expenseTitle = it }, label = { Text("Keterangan biaya") }, singleLine = true)
+                OutlinedTextField(expenseCategory, { expenseCategory = it }, label = { Text("Kategori") }, singleLine = true)
+                OutlinedTextField(expenseAmount, { expenseAmount = it }, label = { Text("Nominal (Rp)") }, singleLine = true)
+            } },
+            confirmButton = { TextButton(onClick = {
+                val amount = expenseAmount.toLongOrNull()
+                if (expenseTitle.isNotBlank() && expenseCategory.isNotBlank() && amount != null && amount > 0) {
+                    scope.launch {
+                        try { finance.recordExpense(expenseTitle, expenseCategory, amount)
+                            expenseTitle = ""; expenseAmount = ""; showExpenseAdd = false
+                        } catch (e: Exception) { saleMessage = e.message ?: "Gagal menyimpan biaya." }
+                    }
+                }
+            }) { Text("Simpan") } },
+            dismissButton = { TextButton(onClick = { showExpenseAdd = false }) { Text("Batal") } }
+        )
+    }
+
+    if (showPartyAdd) {
+        AlertDialog(onDismissRequest = { showPartyAdd = false }, title = { Text(if (selected == "Supplier") "Tambah Supplier" else "Tambah Pelanggan") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Nama") }, singleLine = true)
+                OutlinedTextField(phone, { phone = it }, label = { Text("Nomor telepon") }, singleLine = true)
+            } },
+            confirmButton = { TextButton(onClick = {
+                if (name.isNotBlank()) scope.launch {
+                    if (selected == "Supplier") parties.addSupplier(Supplier(name = name.trim(), phone = phone.trim().ifBlank { null }))
+                    else parties.addCustomer(Customer(name = name.trim(), phone = phone.trim().ifBlank { null }))
+                    name = ""; phone = ""; showPartyAdd = false
+                }
+            }) { Text("Simpan") } },
+            dismissButton = { TextButton(onClick = { showPartyAdd = false }) { Text("Batal") } }
+        )
+    }
 }
+
+@Composable private fun SummaryCard(label: String, value: String) {
+    ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        Text(value, style = MaterialTheme.typography.headlineMedium)
+    } }
+}
+@Composable private fun PartyCard(name: String, phone: String, address: String) {
+    ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp)) {
+        Text(name, style = MaterialTheme.typography.titleMedium)
+        Text(phone)
+        if (address.isNotBlank()) Text(address, style = MaterialTheme.typography.bodySmall)
+    } }
+}
+private fun rupiah(value: Long): String = "Rp " + "%,d".format(value).replace(",", ".")
