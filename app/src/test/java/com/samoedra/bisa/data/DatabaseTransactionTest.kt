@@ -322,6 +322,7 @@ class DatabaseTransactionTest {
         assertEquals(10_400L, totals.salesTotal)
         assertEquals(105, totals.purchaseCount)
         assertEquals(5_250L, totals.purchaseTotal)
+        // Keep supplier payables and customer receivables independently verified.
         assertEquals(375L, totals.openSupplierDebtTotal)
         assertEquals(125L, totals.openCustomerReceivableTotal)
     }
