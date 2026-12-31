@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.sp
 import com.samoedra.bisa.data.*
 import kotlinx.coroutines.launch
 
@@ -58,11 +59,39 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
     var invoiceDiscount by remember { mutableStateOf("0") }
     var paymentMethod by remember { mutableStateOf("TUNAI") }
     var productQuery by remember { mutableStateOf("") }
-    var barcodeInput by remember { mutableStateOf("") }
     val cartSubtotal = cart.sumOf { (it.quantity * it.unitPrice).toLong() - it.discount }
     val discountValue = invoiceDiscount.toLongOrNull() ?: 0L
     val cartTotal = (cartSubtotal - discountValue).coerceAtLeast(0L)
     val cashierProducts = products.filter { productQuery.isBlank() || productQuery.trim().let { q -> it.name.contains(q, true) || (it.barcode?.contains(q, true) == true) } }
+    val canCheckout = cart.isNotEmpty() && !busy && cartTotal > 0 && discountValue <= cartSubtotal &&
+        (paidNow.toLongOrNull() ?: cartTotal) <= cartTotal &&
+        ((paidNow.toLongOrNull() ?: 0L) >= cartTotal || selectedCustomerId != null)
+    val checkout: () -> Unit = {
+        if (canCheckout) {
+            busy = true
+            scope.launch {
+                try {
+                    val result = transactions.checkout(
+                        code = "BISA-${System.currentTimeMillis()}",
+                        customerId = selectedCustomerId,
+                        lines = cart.toList(),
+                        discount = discountValue,
+                        paid = paidNow.toLongOrNull() ?: cartTotal,
+                        method = paymentMethod
+                    )
+                    saleMessage = "Transaksi #${result.saleId} tersimpan. Total ${rupiah(result.total)} • Dibayar ${rupiah((paidNow.toLongOrNull() ?: cartTotal).coerceAtMost(result.total))} • Sisa piutang ${rupiah(result.receivable)}."
+                    cart.clear()
+                    paidNow = ""
+                    invoiceDiscount = "0"
+                    selectedCustomerId = null
+                } catch (e: Exception) {
+                    saleMessage = e.message ?: "Transaksi gagal."
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
 
     Scaffold(
         topBar = { TopAppBar(title = { Column { Text("SAMOEDRA BiSA", style = MaterialTheme.typography.titleMedium); Text("Satu aplikasi. Seluruh bisnis terkendali.", style = MaterialTheme.typography.labelSmall) } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF1565C0), titleContentColor = Color.White, actionIconContentColor = Color.White), actions = {
@@ -70,17 +99,46 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
             if (selected == "Pelanggan" || selected == "Supplier") IconButton(onClick = { showPartyAdd = true }) { Icon(Icons.Default.PersonAdd, "Tambah data") }
         }) },
         bottomBar = {
-            NavigationBar {
-                listOf("Beranda", "Produk", "Kasir", "Pelanggan", "Lainnya").forEach { item ->
-                    NavigationBarItem(selected == item, onClick = { selected = item },
-                        icon = { Icon(when(item) {
-                            "Produk" -> Icons.Default.Inventory2
-                            "Kasir" -> Icons.Default.PointOfSale
-                            "Pelanggan" -> Icons.Default.People
-                            "Supplier" -> Icons.Default.LocalShipping
-                            "Lainnya" -> Icons.Default.Menu
-                            else -> Icons.Default.Home
-                        }, item) }, label = { Text(item) })
+            Column(Modifier.fillMaxWidth().imePadding()) {
+                if (selected == "Kasir") {
+                    Surface(tonalElevation = 4.dp, shadowElevation = 4.dp) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("TOTAL BAYAR", style = MaterialTheme.typography.labelSmall)
+                                Text(rupiah(cartTotal), style = MaterialTheme.typography.titleLarge)
+                            }
+                            Button(
+                                onClick = checkout,
+                                enabled = canCheckout,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text(if (busy) "Memproses..." else "Bayar") }
+                        }
+                    }
+                }
+                NavigationBar {
+                    listOf("Beranda", "Produk", "Kasir", "Pelanggan", "Lainnya").forEach { item ->
+                        NavigationBarItem(selected == item, onClick = { selected = item },
+                            icon = { Icon(when(item) {
+                                "Produk" -> Icons.Default.Inventory2
+                                "Kasir" -> Icons.Default.PointOfSale
+                                "Pelanggan" -> Icons.Default.People
+                                "Supplier" -> Icons.Default.LocalShipping
+                                "Lainnya" -> Icons.Default.Menu
+                                else -> Icons.Default.Home
+                            }, item) },
+                            label = {
+                                Text(
+                                    item,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    fontSize = 10.sp
+                                )
+                            })
+                    }
                 }
             }
         }
@@ -90,7 +148,7 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
         } else LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Text(when(selected) {
                 "Produk" -> "Produk"; "Pelanggan" -> "Data Pelanggan"; "Supplier" -> "Data Supplier"
-                "Lainnya" -> "Semua Modul"; else -> "Ringkasan Usaha"
+                "Lainnya" -> "Semua Modul"; "Kasir" -> "Kasir"; else -> "Ringkasan Usaha"
             }, style = MaterialTheme.typography.headlineSmall) }
             when (selected) {
                 "Beranda" -> {
@@ -181,29 +239,40 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
                 "Kasir" -> {
                     item {
                         OutlinedTextField(
-                            value = productQuery, onValueChange = { productQuery = it },
-                            label = { Text("Cari produk / barcode") }, singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = barcodeInput, onValueChange = { barcodeInput = it },
-                            label = { Text("Scan / masukkan barcode") }, singleLine = true,
+                            value = productQuery,
+                            onValueChange = { productQuery = it },
+                            label = { Text("Cari produk / scan barcode") },
+                            placeholder = { Text("Nama produk atau barcode") },
+                            singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = {
-                                val match = products.firstOrNull { it.barcode?.trim() == barcodeInput.trim() }
+                                val scannedCode = productQuery.trim()
+                                val match = products.firstOrNull { it.barcode?.trim() == scannedCode }
                                 if (match != null && match.stock > 0) {
                                     val index = cart.indexOfFirst { it.productId == match.id }
                                     if (index >= 0) {
                                         val old = cart[index]
-                                        if (old.quantity + 1 <= match.stock) cart[index] = old.copy(quantity = old.quantity + 1)
-                                    } else cart.add(CartLine(match.id, 1.0, match.sellPrice))
-                                    saleMessage = "${match.name} ditambahkan."
-                                } else saleMessage = "Barcode tidak ditemukan atau stok habis."
-                                barcodeInput = ""
+                                        if (old.quantity + 1 <= match.stock) {
+                                            cart[index] = old.copy(quantity = old.quantity + 1)
+                                        } else {
+                                            saleMessage = "Stok ${match.name} tidak mencukupi."
+                                        }
+                                    } else {
+                                        cart.add(CartLine(match.id, 1.0, match.sellPrice))
+                                    }
+                                    if (saleMessage.isBlank() || !saleMessage.startsWith("Stok ")) {
+                                        saleMessage = "${match.name} ditambahkan."
+                                    }
+                                    productQuery = ""
+                                } else if (match == null) {
+                                    saleMessage = "Barcode tidak ditemukan. Hasil pencarian nama tetap ditampilkan."
+                                } else {
+                                    saleMessage = "Stok ${match.name} habis."
+                                }
                             }),
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Text("Pilih produk untuk menambahkan ke keranjang.", style = MaterialTheme.typography.bodySmall)
+                        Text("Ketik nama produk atau scan barcode pada kolom yang sama.", style = MaterialTheme.typography.bodySmall)
                     }
                     items(cashierProducts, key = { "cash-${it.id}" }) { p ->
                         ElevatedCard(Modifier.fillMaxWidth()) {
@@ -256,7 +325,6 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
-                                Text("TOTAL ${rupiah(cartTotal)}", style = MaterialTheme.typography.titleLarge)
                                 Text("Pelanggan", style = MaterialTheme.typography.labelLarge)
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     FilterChip(selected = selectedCustomerId == null, onClick = { selectedCustomerId = null }, label = { Text("Umum") })
@@ -276,33 +344,6 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
                                     FilterChip(selected = paymentMethod == "TUNAI", onClick = { paymentMethod = "TUNAI" }, label = { Text("Tunai") })
                                     FilterChip(selected = paymentMethod == "TRANSFER", onClick = { paymentMethod = "TRANSFER" }, label = { Text("Transfer") })
                                 }
-                                Button(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    enabled = cart.isNotEmpty() && !busy && cartTotal > 0 && discountValue <= cartSubtotal && (paidNow.toLongOrNull() ?: cartTotal) <= cartTotal &&
-                                        ((paidNow.toLongOrNull() ?: 0L) >= cartTotal || selectedCustomerId != null),
-                                    onClick = {
-                                        busy = true
-                                        scope.launch {
-                                            try {
-                                                val result = transactions.checkout(
-                                                    code = "BISA-${System.currentTimeMillis()}",
-                                                    customerId = selectedCustomerId,
-                                                    lines = cart.toList(),
-                                                    discount = discountValue,
-                                                    paid = paidNow.toLongOrNull() ?: cartTotal,
-                                                    method = paymentMethod
-                                                )
-                                                saleMessage = "Transaksi #${result.saleId} tersimpan. Total ${rupiah(result.total)} • Dibayar ${rupiah((paidNow.toLongOrNull() ?: cartTotal).coerceAtMost(result.total))} • Sisa piutang ${rupiah(result.receivable)}."
-                                                cart.clear()
-                                                paidNow = ""
-                                                invoiceDiscount = "0"
-                                                selectedCustomerId = null
-                                            } catch (e: Exception) {
-                                                saleMessage = e.message ?: "Transaksi gagal."
-                                            } finally { busy = false }
-                                        }
-                                    }
-                                ) { Text(if (busy) "Memproses..." else "Simpan Penjualan") }
                                 if (saleMessage.isNotBlank()) Text(saleMessage, color = MaterialTheme.colorScheme.primary)
                                 Text("Penjualan kredit dan pembayaran sebagian memerlukan pelanggan. Pembayaran lanjutan dicatat melalui menu Utang-Piutang.", style = MaterialTheme.typography.bodySmall)
                             }
