@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.sp
 import com.samoedra.bisa.data.*
+import com.samoedra.bisa.update.AppUpdateScreen
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -143,7 +144,9 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
             }
         }
     ) { padding ->
-        if (selected in listOf("Pembelian", "Utang-Piutang", "Riwayat Penjualan", "Arus Kas", "Laporan")) {
+        if (selected == "Pembaruan Aplikasi") {
+            AppUpdateScreen(Modifier.padding(padding))
+        } else if (selected in listOf("Pembelian", "Utang-Piutang", "Riwayat Penjualan", "Arus Kas", "Laporan")) {
             ReferenceModuleScreen(selected, reference, operations, padding)
         } else LazyColumn(Modifier.fillMaxSize().padding(padding).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Text(when(selected) {
@@ -366,7 +369,7 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
                 else -> {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Pembelian", "Utang-Piutang", "Riwayat Penjualan", "Arus Kas", "Laporan").forEach { module ->
+                            listOf("Pembelian", "Utang-Piutang", "Riwayat Penjualan", "Arus Kas", "Laporan", "Pembaruan Aplikasi").forEach { module ->
                                 OutlinedButton(onClick = { selected = module }, modifier = Modifier.fillMaxWidth()) {
                                     Text(module)
                                 }
