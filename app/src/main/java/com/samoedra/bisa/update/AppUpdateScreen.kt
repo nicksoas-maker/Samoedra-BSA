@@ -25,7 +25,7 @@ import com.samoedra.bisa.BuildConfig
 import kotlinx.coroutines.launch
 
 @Composable
-fun AppUpdateScreen() {
+fun AppUpdateScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val manager = remember(context) { AppUpdateManager(context) }
     val scope = rememberCoroutineScope()
@@ -58,7 +58,7 @@ fun AppUpdateScreen() {
     LaunchedEffect(Unit) { check() }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Pembaruan Aplikasi", style = MaterialTheme.typography.headlineSmall)
