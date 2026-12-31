@@ -250,20 +250,23 @@ private fun BisaHome(repository: ProductRepository, parties: PartyDao, transacti
                                 val match = products.firstOrNull { it.barcode?.trim() == scannedCode }
                                 if (match != null && match.stock > 0) {
                                     val index = cart.indexOfFirst { it.productId == match.id }
-                                    if (index >= 0) {
+                                    val added = if (index >= 0) {
                                         val old = cart[index]
                                         if (old.quantity + 1 <= match.stock) {
                                             cart[index] = old.copy(quantity = old.quantity + 1)
+                                            true
                                         } else {
                                             saleMessage = "Stok ${match.name} tidak mencukupi."
+                                            false
                                         }
                                     } else {
                                         cart.add(CartLine(match.id, 1.0, match.sellPrice))
+                                        true
                                     }
-                                    if (saleMessage.isBlank() || !saleMessage.startsWith("Stok ")) {
+                                    if (added) {
                                         saleMessage = "${match.name} ditambahkan."
+                                        productQuery = ""
                                     }
-                                    productQuery = ""
                                 } else if (match == null) {
                                     saleMessage = "Barcode tidak ditemukan. Hasil pencarian nama tetap ditampilkan."
                                 } else {
