@@ -109,7 +109,7 @@ internal object LegacyDatabaseMigrator {
                     } else 0L
                     put("originalAmount", original)
                     put("remainingAmount", (original - alreadyPaid).coerceAtLeast(0L))
-                    put("createdAt", c.lng("createdAt")); c.optLong("dueAt")?.let { put("dueAt", it) }
+                    put("createdAt", c.lng("createdAt", System.currentTimeMillis())); c.optLong("dueAt")?.let { put("dueAt", it) }
                     put("note", c.str("note") ?: "")
                 } }
                 copy(source, target, "debt_payments") { c -> ContentValues().apply {
