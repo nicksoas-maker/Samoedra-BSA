@@ -311,7 +311,8 @@ class DatabaseTransactionTest {
         assertEquals(10_400L, totals.salesTotal)
         assertEquals(105, totals.purchaseCount)
         assertEquals(5_250L, totals.purchaseTotal)
-        assertEquals(0L, totals.openDebtTotal)
+        assertEquals(0L, totals.openSupplierDebtTotal)
+        assertEquals(0L, totals.openCustomerReceivableTotal)
     }
 
 }
