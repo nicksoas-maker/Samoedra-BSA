@@ -306,13 +306,24 @@ class DatabaseTransactionTest {
                 supplierId = null, total = 50, paid = 50
             ))
         }
+        val supplier = db.partyDao().addSupplier(Supplier(name = "Supplier laporan"))
+        val customer = db.partyDao().addCustomer(Customer(name = "Pelanggan laporan"))
+        db.operationsDao().insertDebt(Debt(
+            partyType = "SUPPLIER", partyId = supplier, referenceType = "MANUAL",
+            referenceId = 201, originalAmount = 900, remainingAmount = 375
+        ))
+        db.operationsDao().insertDebt(Debt(
+            partyType = "CUSTOMER", partyId = customer, referenceType = "MANUAL",
+            referenceId = 202, originalAmount = 500, remainingAmount = 125
+        ))
+
         val totals = db.referenceDao().observeReportTotals().first()
         assertEquals(104, totals.salesCount)
         assertEquals(10_400L, totals.salesTotal)
         assertEquals(105, totals.purchaseCount)
         assertEquals(5_250L, totals.purchaseTotal)
-        assertEquals(0L, totals.openSupplierDebtTotal)
-        assertEquals(0L, totals.openCustomerReceivableTotal)
+        assertEquals(375L, totals.openSupplierDebtTotal)
+        assertEquals(125L, totals.openCustomerReceivableTotal)
     }
 
 }
