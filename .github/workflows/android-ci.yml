@@ -1,9 +1,9 @@
 name: Android CI
 on:
   push:
-    branches: [main, phase7-replacement-cancel-sale]
+    branches: [main, phase7-replacement-cancel-sale, feature/in-app-updater]
   pull_request:
-    branches: [main]
+    branches: [main, phase7-replacement-cancel-sale]
   workflow_dispatch:
 concurrency:
   group: android-ci-${{ github.ref }}
