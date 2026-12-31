@@ -43,8 +43,8 @@ class DatabaseTransactionTest {
         try {
             legacy.execSQL("CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, categoryId INTEGER, barcode TEXT, unit TEXT, buyPrice INTEGER, sellPrice INTEGER, stock REAL, minStock REAL, isActive INTEGER, updatedAt INTEGER)")
             legacy.execSQL("INSERT INTO products VALUES (7,'Produk Lama',NULL,NULL,'pcs',55,90,12,2,1,1234)")
-            legacy.execSQL("CREATE TABLE debts (id INTEGER PRIMARY KEY, partyType TEXT, partyId INTEGER, amount INTEGER, dueAt INTEGER, note TEXT, createdAt INTEGER)")
-            legacy.execSQL("INSERT INTO debts VALUES (8,'RECEIVABLE',9,100,4567,'Catatan utang lama',1234)")
+            legacy.execSQL("CREATE TABLE debts (id INTEGER PRIMARY KEY, partyType TEXT, partyId INTEGER, amount INTEGER, dueAt INTEGER, note TEXT)")
+            legacy.execSQL("INSERT INTO debts VALUES (8,'RECEIVABLE',9,100,4567,'Catatan utang lama')")
             legacy.execSQL("CREATE TABLE debt_payments (id INTEGER PRIMARY KEY, debtId INTEGER, amount INTEGER, paidAt INTEGER)")
             legacy.execSQL("INSERT INTO debt_payments VALUES (11,8,30,2000)")
             legacy.execSQL("CREATE TABLE cash_movements (id INTEGER PRIMARY KEY, direction TEXT, amount INTEGER, source TEXT, referenceId INTEGER, createdAt INTEGER)")
@@ -63,7 +63,13 @@ class DatabaseTransactionTest {
         assertEquals(70L, debt.remainingAmount)
         assertEquals(4567L, debt.dueAt)
         assertEquals("Catatan utang lama", debt.note)
+        assertTrue("Tanggal utang lama yang tidak memiliki createdAt harus diberi waktu migrasi yang valid.", debt.createdAt > 0L)
         assertEquals(listOf("MASUK" to 30L), cashRows())
+        LegacyDatabaseMigrator.importIfNeeded(context, db)
+        val productCount = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM products")
+        productCount.use { assertTrue(it.moveToFirst()); assertEquals(1, it.getInt(0)) }
+        val paymentCount = db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM debt_payments")
+        paymentCount.use { assertTrue(it.moveToFirst()); assertEquals(1, it.getInt(0)) }
         context.deleteDatabase("samoedra_bisa.db")
         Unit
     }
