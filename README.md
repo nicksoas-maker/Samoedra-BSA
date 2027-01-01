@@ -1,22 +1,14 @@
-# Samoedra BiSA
+# Samoedra BiSA — Android starter
 
-Aplikasi Android bisnis offline-first untuk operasional toko/distribusi. Proyek ini terpisah dari SAMOEDRA ONE.
+Starter project Android offline-first untuk aplikasi kasir Samoedra BiSA.
 
-## Status saat ini
-Fondasi Android Kotlin + Jetpack Compose + Room sudah ditambahkan:
-- Identitas aplikasi: `com.samoedra.bisa`.
-- Database lokal dengan tabel master produk, kategori, pelanggan, supplier, penjualan, pembelian, pembayaran, mutasi stok, biaya, utang, kas, pengaturan, dan audit.
-- Layar awal untuk melihat jumlah produk dan menambah/menampilkan produk.
-
-**Belum dinyatakan siap produksi.** Kasir, pembelian, validasi stok/transaksi atomik, utang-piutang, laporan, backup/restore, printer Bluetooth, migrasi database, dan pengujian perangkat masih perlu diselesaikan. APK belum dilampirkan karena build belum dijalankan dan diverifikasi.
+## Isi saat ini
+- Kotlin + Jetpack Compose
+- Room/SQLite lokal
+- Tampilan awal dengan navigasi Kasir, Produk, Laporan
+- Tambah dan tampilkan produk (nama dan harga)
 
 ## Build
-Buka repositori ini di Android Studio, gunakan JDK 17 dan Gradle 8.9, lalu jalankan:
-```bash
-gradle testDebugUnitTest
-gradle assembleDebug
-```
-APK debug akan berada di `app/build/outputs/apk/debug/app-debug.apk`.
+Buka folder ini melalui Android Studio versi yang mendukung Android Gradle Plugin 8.7.3, lalu sync Gradle dan jalankan pada emulator/perangkat.
 
-## Prinsip
-Nilai uang disimpan sebagai integer Rupiah; aplikasi bekerja lokal/offline untuk alur inti; transaksi final harus dicatat dengan audit dan perubahan stok harus memiliki jejak mutasi.
+Status: starter source code. Belum diuji build di lingkungan Android SDK dan belum merupakan APK siap produksi. Modul transaksi, pembayaran, stok, pelanggan/piutang, laporan lengkap, printer, backup/restore, pengujian, serta hardening masih perlu dikembangkan.
